@@ -6925,6 +6925,8 @@ const PR_LOCAL = {
   backupFile: 'pr_backup.json',
   prevFile: 'pr_backup.prev.json',
   trashFolder: '_trash',
+  mediaFolder: '投稿作品',
+  adminKey: 'pr_local_admin',
   prefix: 'pr_',
   fileRe: /^pr_([A-Za-z0-9_-]{10,})__/,
   idChars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
@@ -7232,14 +7234,19 @@ class PrLocalFolder {
     await w.close();
   }
 
+  mediaDir() {
+    return this.handle.getDirectoryHandle(PR_LOCAL.mediaFolder, { create: true });
+  }
+
   async addFile(name, blob) {
     const id = PrLocalUtil.fileId();
     const fileName = PR_LOCAL.prefix + id + '__' + (PrLocalUtil.safeName(name) || 'file');
-    const h = await this.handle.getFileHandle(fileName, { create: true });
+    const dir = await this.mediaDir();
+    const h = await dir.getFileHandle(fileName, { create: true });
     const w = await h.createWritable();
     await w.write(blob);
     await w.close();
-    this.files.set(id, { handle: h, dir: this.handle, name: fileName, path: fileName });
+    this.files.set(id, { handle: h, dir: dir, name: fileName, path: PR_LOCAL.mediaFolder + '/' + fileName });
     await this.makeUrls([id]);
     return id;
   }
@@ -7247,14 +7254,15 @@ class PrLocalFolder {
   async startFile(name) {
     const id = PrLocalUtil.fileId();
     const fileName = PR_LOCAL.prefix + id + '__' + (PrLocalUtil.safeName(name) || 'file');
-    const h = await this.handle.getFileHandle(fileName, { create: true });
+    const dir = await this.mediaDir();
+    const h = await dir.getFileHandle(fileName, { create: true });
     const writer = await h.createWritable();
-    return { id: id, handle: h, fileName: fileName, writer: writer };
+    return { id: id, handle: h, dir: dir, fileName: fileName, writer: writer };
   }
 
   async finishFile(job) {
     await job.writer.close();
-    this.files.set(job.id, { handle: job.handle, dir: this.handle, name: job.fileName, path: job.fileName });
+    this.files.set(job.id, { handle: job.handle, dir: job.dir, name: job.fileName, path: PR_LOCAL.mediaFolder + '/' + job.fileName });
     await this.makeUrls([job.id]);
   }
 
@@ -9037,6 +9045,7 @@ class PrLocalApp {
       }
       await PrLocalIdb.set(PR_LOCAL.idb.folderKey, handle);
       this.writeFlag(true);
+      this.rememberAdmin(typeof adminMode !== 'undefined' && adminMode);
       if (resolve) {
         await this.load(folder, sheets);
         this.view.closeGate();
@@ -9048,6 +9057,14 @@ class PrLocalApp {
       console.error(e);
       if (msg) msg.textContent = e.message || String(e);
     }
+  }
+
+  rememberAdmin(on) {
+    try { if (on) localStorage.setItem(PR_LOCAL.adminKey, '1'); else localStorage.removeItem(PR_LOCAL.adminKey); } catch (e) {}
+  }
+
+  adminRemembered() {
+    try { return localStorage.getItem(PR_LOCAL.adminKey) === '1'; } catch (e) { return false; }
   }
 
   async disable() {
@@ -22436,7 +22453,7 @@ const PrLocal = new PrLocalApp();
   function closeAdminAuthModal() { adminAuthOverlay.classList.remove('open'); }
 
   adminBtn.addEventListener('click', function () {
-    if (PrLocal.on) { adminPassword = adminMode ? '' : 'local'; setAdminMode(!adminMode); return; }
+    if (PrLocal.on) { adminPassword = adminMode ? '' : 'local'; setAdminMode(!adminMode); PrLocal.rememberAdmin(adminMode); return; }
     if (adminMode) { localStorage.removeItem('pr_admin_pw'); setAdminMode(false); } else openAdminAuthModal();
   });
   document.getElementById('adminAuthCloseBtn').addEventListener('click', closeAdminAuthModal);
@@ -22468,7 +22485,7 @@ const PrLocal = new PrLocalApp();
   }
 
   async function tryAutoAdminLogin() {
-    if (PrLocal.on) return;
+    if (PrLocal.on) { if (PrLocal.adminRemembered() && !adminMode) { adminPassword = 'local'; setAdminMode(true); } return; }
     const stored = localStorage.getItem('pr_admin_pw');
     if (!stored || adminMode) return;
     try {
