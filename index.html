@@ -6918,6 +6918,2218 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
 <datalist id="dl_all_tags"></datalist>
 
 <script>
+// ===== LOCAL MODE: SETTINGS =====
+const PR_LOCAL = {
+  storageKey: 'pr_local_mode',
+  idb: { name: 'pr-local', store: 'kv', folderKey: 'folder' },
+  backupFile: 'pr_backup.json',
+  prevFile: 'pr_backup.prev.json',
+  trashFolder: '_trash',
+  prefix: 'pr_',
+  fileRe: /^pr_([A-Za-z0-9_-]{10,})__/,
+  idChars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+  idPrefix: 'L',
+  idLength: 32,
+  shareIdLength: 6,
+  blobBatch: 64,
+  mediaUrlRe: /https?:\/\/(?:drive\.google\.com|drive\.usercontent\.google\.com|lh3\.googleusercontent\.com)\/[^\s"'<>()]*/gi,
+  mediaAttrRe: /\b(src|href|poster)=(["'])(https?:\/\/(?:drive\.google\.com|drive\.usercontent\.google\.com|lh3\.googleusercontent\.com)\/[^"']*)\2/gi,
+  blockedRe: /^https?:\/\/(?:script\.google\.com|script\.googleusercontent\.com|civitai\.com|jlp\.yahooapis\.jp)\//i,
+  idInUrlRe: /[?&](?:amp;)?id=([A-Za-z0-9_-]+)/,
+  idInPathRe: /\/d\/([A-Za-z0-9_-]+)/,
+  thumbUrl: function (id) { return 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1000'; },
+  fileUrl: function (id) { return 'https://drive.google.com/uc?export=download&id=' + id; },
+  placeholder: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><rect width="320" height="200" fill="#2a2a2a"/><text x="160" y="106" font-size="14" text-anchor="middle" fill="#9a9a9a" font-family="sans-serif">フォルダにファイルがありません</text></svg>'),
+  sheets: {
+    posts: 'posts', admin: 'admin', comments: 'comments', board: 'board', announce: 'announce',
+    links: 'links', dict: 'dictionary', tag: 'tag', modelVotes: 'model_votes', modelInfo: 'model_info'
+  },
+  columns: {
+    posts: ['id', 'timestamp', 'imageUrl', 'title', 'author', 'prompt', 'negativePrompt', 'settingsJson', 'tags', 'memo',
+      'shareId', 'downloadCount', 'likeCount', 'type', 'basePromptId', 'parentId', 'referenceImages', 'requestId',
+      'fixContent', 'fixRequestId', 'dislikeCount', 'editPassword', 'variants', 'refId', 'category', 'videoSourceId',
+      'research', 'modelFile', 'modelIds', 'attachments'],
+    comments: ['id', 'postId', 'timestamp', 'name', 'body'],
+    board: ['id', 'timestamp', 'name', 'body', 'goodCount', 'badCount', 'images', 'parentId', 'title', 'attachments'],
+    announce: ['id', 'timestamp', 'title', 'body', 'images'],
+    links: ['id', 'timestamp', 'title', 'description', 'url', 'genre'],
+    dict: ['en', 'ja', 'keywords', 'genre'],
+    tag: ['tag', 'yomi'],
+    modelVotes: ['id', 'likeCount', 'dislikeCount'],
+    modelInfo: ['hash', 'source', 'modelId', 'versionId', 'modelName', 'versionName', 'type', 'baseModel', 'trainedWords', 'updatedAt', 'url']
+  },
+  adminRows: [
+    ['password', '', '← B1に管理画面用パスワードを入力(空欄の間はログイン不可)', 'loginMessage', '', '← E1にログイン画面の管理者メッセージ(改行可)'],
+    ['options', '', '← B2はオプション機能の設定(管理画面から自動保存されます。手動編集不要)', 'loginImage', '', '← E2にログイン画面に表示する画像のGoogleドライブ共有URL(任意)'],
+    ['', '', '', 'loginPassword', '0000', '← E3にログイン画面用パスワード(初期値0000。管理者モードから変更可)'],
+    ['▼ 以下に利用者からの連絡メッセージが追記されます ▼', '', '', '', '', '']
+  ],
+  defaultOptions: {
+    like: true, likeCount: true, downloadCount: true, comment: true, author: true, board: true, boardVote: true,
+    video: true, fixRequest: false, dislike: false, dislikeCount: true, ownerEdit: false, inpaint: false,
+    loginEnabled: true, tabPost: true, tabBrowse: true, tabPrompt: true, tabRequest: true, tabDatabank: true,
+    tabUsage: true, tabGuide: true, tabLink: true, tabNovel: true, model: true, notifyModel: true,
+    notifyBrowse: true, notifyVideo: true, notifyNovel: true, notifyPrompt: true, notifyRequest: true,
+    notifyFix: true, notifyBoard: true, linkBasePrompt: true, linkParent: true, linkReference: true,
+    linkRequest: true, research: true, videoHighQuality: true, localMode: false
+  },
+  dislikeThreshold: 10,
+  textMax: 5000,
+  boardMaxImages: 10,
+  attachMaxFiles: 10,
+  attachTextMaxBytes: 2 * 1024 * 1024,
+  modelMaxBytes: 10 * 1024 * 1024 * 1024,
+  modelChunkBytes: 4 * 1024 * 1024,
+  videoChunkBytes: 4 * 1024 * 1024,
+  modelExtensions: ['safetensors', 'gguf', 'ckpt', 'pt', 'pth', 'bin', 'sft', 'zip'],
+  attachTypes: {
+    json: 'application/json', md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain',
+    csv: 'text/csv', tsv: 'text/tab-separated-values', yaml: 'text/yaml', yml: 'text/yaml',
+    toml: 'text/plain', ini: 'text/plain', xml: 'text/xml', log: 'text/plain'
+  },
+  novel: {
+    bgKinds: ['image', 'gif', 'video'], nameMax: 200, titleMax: 200,
+    block: [['bgUploadId', 'bg', 'bgSize'], ['soundUploadId', 'sound', 'soundSize'], ['sceneSoundUploadId', 'sceneSound', 'sceneSoundSize'], ['bgmUploadId', 'bgm', 'bgmSize']],
+    line: [['voiceUploadId', 'voice', 'voiceSize'], ['soundUploadId', 'sound', 'soundSize']]
+  },
+  settingsKey: 'pr_local_settings',
+  defaultSettings: { civitai: true, translate: 'off', llmUrl: 'http://localhost:1234/v1', llmModel: '', xlsx: true },
+  xlsx: {
+    fileName: 'StableDiffusion_作品共有.xlsx', marker: 'Prompt Reel Local', delayMs: 3000,
+    cellMax: 32767, colWidthMax: 60, colWidthMin: 8, sampleRows: 200,
+    sheetNameBad: /[\[\]:*?\/\\]/g, sheetNameMax: 31,
+    badXml: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g
+  },
+  civitai: { url: 'https://civitai.com/api/v1/model-versions/by-hash/', timeoutMs: 8000 },
+  translate: {
+    engines: [['off', 'しない'], ['chrome', 'Chrome の翻訳機能(PCの中で訳す)'], ['llm', 'ローカルAI(LM Studio など)']],
+    chromeOptions: { sourceLanguage: 'en', targetLanguage: 'ja' },
+    batch: 40, autoDelayMs: 3000, llmTimeoutMs: 120000,
+    llmSystem: 'You translate English prompt tags for image generation (Stable Diffusion / NovelAI) into short, natural Japanese. Reply with JSON only: {"items": [...]}, the same number of items in the same order as the input. Translate each item independently. Keep character names, artist names and model names as they are or in katakana.'
+  },
+  videoNameRe: /\.(mp4|webm|mov|m4v|mkv|avi)$/i,
+  poster: { at: 0.1, width: 640, quality: 0.85, timeoutMs: 15000 },
+  modelHashRe: /^[0-9a-f]{8,64}$/,
+  modelVoteIdRe: /^dl_[0-9a-f]{8}$/,
+  labels: {
+    button: 'ローカル', buttonOn: 'ローカル: {name}', buttonTitle: 'Googleドライブの代わりに、このPCのフォルダで Prompt Reel を使います',
+    title: 'ローカルフォルダで使う',
+    lead: 'Googleドライブのバックアップzipを展開したフォルダを選ぶと、そのフォルダだけで Prompt Reel を動かします。投稿した画像などもそのフォルダに保存されます。Googleのスプレッドシート・ドライブには一切アクセスしません。',
+    steps: ['Googleの版で、管理画面 → オプション設定 → 「今すぐバックアップを作成」を押す', '開いた保存フォルダ(参考資料のフォルダが別なら、それも)を右クリック → ダウンロードし、zipを1つのフォルダの中に展開する(フォルダ分けされていてもかまいません)', '下の「フォルダを選んで使う」で、展開したフォルダを選ぶ'],
+    note: 'このブラウザだけの設定です。ほかの人やほかのPCには影響しません。Chrome・Edge のPCで使えます。',
+    statusOff: 'いまは Googleドライブ版で動いています。',
+    statusOn: 'いまはローカルフォルダ「{name}」で動いています(投稿 {posts}件・ファイル {files}個)。',
+    last: '前回のフォルダ「{name}」', lastTitle: '前回ローカルモードで使ったフォルダをもう一度使います',
+    choose: 'フォルダを選んで使う', change: '別のフォルダに変える', back: 'Googleドライブ版に戻す', close: '閉じる',
+    gateTitle: 'ローカルフォルダで開きます', gateText: 'フォルダ「{name}」を開きます。ブラウザに使用の許可を求められたら「許可」(または「毎回許可」)を選んでください。',
+    gateOpen: 'フォルダを開く', gateChoose: '別のフォルダを選ぶ', gateBack: 'Googleドライブ版に戻す',
+    loading: 'ローカルフォルダを読み込んでいます...',
+    settingsTitle: 'ローカルモードの設定(このブラウザだけ)',
+    civitai: 'CivitAI でモデルの配布元を調べる(モデルのハッシュだけを送ります。画像・プロンプトは送りません)',
+    civitaiOff: 'ローカルモードでは CivitAI への問い合わせがオフです(「ローカル」の設定でオンにできます)。',
+    xlsx: 'フォルダの StableDiffusion_作品共有.xlsx も一緒に更新する(Excel で中身を見る用。中身は pr_backup.json と同じ)',
+    xlsxSaved: 'Excel ファイルを更新しました({time})', xlsxFailed: 'Excel ファイルを更新できませんでした(Excel で開いていると書き込めません。閉じると次の保存で更新します): ',
+    translate: 'プロンプトの日本語訳', llmUrl: 'ローカルAIのURL', llmModel: 'モデル名(空欄なら読み込み中のモデル)',
+    translateNow: '今すぐ訳す', translateState: '訳していない語: {n}語(訳した結果はフォルダの dictionary シートに記録し、次からはそれを使います)',
+    translateBusy: '訳しています... {done} / {total}', translateDone: '{n}語を訳して記録しました。', translateNone: '訳していない語はありません。',
+    backupNote: 'ローカルモードでは、このフォルダそのものがバックアップです(pr_backup.json と pr_ で始まるファイル)。フォルダごとコピーすれば保存でき、Googleの版に戻すときは、これまでの「復旧のしかた」と同じ手順で戻せます。'
+  },
+  messages: {
+    unsupported: 'このブラウザはフォルダを読み書きできません。Chrome か Edge のPCで開いてください。',
+    noBackup: 'このフォルダに pr_backup.json がありません。空の Prompt Reel をこのフォルダで始めますか?(このフォルダに pr_backup.json を作ります)',
+    badBackup: 'pr_backup.json を読めませんでした(形式が違います)。',
+    denied: 'フォルダの使用が許可されませんでした。',
+    saveFailed: 'ローカルフォルダへの保存に失敗しました: ',
+    blocked: 'ローカルモードでは外部に接続しません',
+    chromeUnsupported: 'このブラウザには翻訳機能がありません(PC版 Chrome 138 以降で使えます)。',
+    chromeUnavailable: 'この PC では Chrome の翻訳機能が使えません。',
+    chromeNeedsClick: 'Chrome の翻訳データ(英語→日本語)がまだありません。「今すぐ訳す」を押すと、Chrome が一度だけダウンロードします。',
+    llmFailed: 'ローカルAIに接続できませんでした。LM Studio などでサーバーを起動し、CORS を有効にしてください: ',
+    llmBadReply: 'ローカルAIの返事を読めませんでした(数が合いません)。',
+    optionNeedsGas: '「ローカルモード」を保存するには Code.gs の更新が必要です。Code.gs の DEFAULT_OPTIONS の最後(videoHighQuality: true の後ろ)に「, localMode: false」を足し、「デプロイを管理」→ 新しいバージョンとして更新してください。',
+    notFound: '対象の投稿が見つかりません: ',
+    tooBig: '大きいファイルは中身を表示できません。ダウンロードしてください',
+    notAttachment: 'この投稿の添付資料ではありません'
+  }
+};
+
+// ===== LOCAL MODE: SMALL HELPERS =====
+class PrLocalUtil {
+  static uuid() {
+    return crypto.randomUUID();
+  }
+
+  static randomId(length, chars) {
+    const bytes = crypto.getRandomValues(new Uint8Array(length));
+    let out = '';
+    for (let i = 0; i < length; i++) out += chars[bytes[i] % chars.length];
+    return out;
+  }
+
+  static fileId() {
+    return PR_LOCAL.idPrefix + this.randomId(PR_LOCAL.idLength, PR_LOCAL.idChars);
+  }
+
+  static shareId() {
+    return this.uuid().replace(/-/g, '').slice(0, PR_LOCAL.shareIdLength);
+  }
+
+  static iso(v) {
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString();
+  }
+
+  static fill(text, vars) {
+    return String(text).replace(/\{(\w+)\}/g, function (m, k) { return vars[k] === undefined ? m : vars[k]; });
+  }
+
+  static idOf(url) {
+    const s = String(url || '');
+    const m = s.match(PR_LOCAL.idInUrlRe) || s.match(PR_LOCAL.idInPathRe);
+    return m ? m[1] : '';
+  }
+
+  static collectIds(value) {
+    const ids = [];
+    const re = /[?&]id=([A-Za-z0-9_-]+)/g;
+    const s = String(value == null ? '' : value);
+    let m;
+    while ((m = re.exec(s)) !== null) ids.push(m[1]);
+    return ids;
+  }
+
+  static b64ToBytes(b64) {
+    const bin = atob(String(b64 || '').split(',').pop());
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  static bytesToB64(bytes) {
+    let bin = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    return btoa(bin);
+  }
+
+  static safeName(name) {
+    return String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 200);
+  }
+
+  static idList(raw) {
+    return String(raw || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  static json(raw, fallback) {
+    if (raw && typeof raw === 'object') return raw;
+    try { const v = JSON.parse(raw); return v == null ? fallback : v; } catch (e) { return fallback; }
+  }
+
+  static stamp(d) {
+    const p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+}
+
+// ===== LOCAL MODE: KEY-VALUE STORE (FOLDER HANDLE) =====
+class PrLocalIdb {
+  static open() {
+    return new Promise(function (resolve, reject) {
+      const req = indexedDB.open(PR_LOCAL.idb.name, 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore(PR_LOCAL.idb.store); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  static async run(mode, fn) {
+    const db = await this.open();
+    try {
+      return await new Promise(function (resolve, reject) {
+        const tx = db.transaction(PR_LOCAL.idb.store, mode);
+        const req = fn(tx.objectStore(PR_LOCAL.idb.store));
+        tx.oncomplete = function () { resolve(req ? req.result : undefined); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  static get(key) { return this.run('readonly', function (s) { return s.get(key); }); }
+  static set(key, value) { return this.run('readwrite', function (s) { return s.put(value, key); }); }
+  static remove(key) { return this.run('readwrite', function (s) { return s.delete(key); }); }
+}
+
+// ===== LOCAL MODE: FOLDER (FILES ON THIS PC) =====
+class PrLocalFolder {
+  constructor(handle) {
+    this.handle = handle;
+    this.files = new Map();
+    this.urls = new Map();
+  }
+
+  get name() { return this.handle.name; }
+
+  async permission(ask) {
+    const opts = { mode: 'readwrite' };
+    if ((await this.handle.queryPermission(opts)) === 'granted') return true;
+    if (!ask) return false;
+    return (await this.handle.requestPermission(opts)) === 'granted';
+  }
+
+  async scan() {
+    this.files.clear();
+    const walk = async (dir, path) => {
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind === 'directory') {
+          if (name !== PR_LOCAL.trashFolder) await walk(h, path + name + '/');
+        } else {
+          const m = name.match(PR_LOCAL.fileRe);
+          if (m && !this.files.has(m[1])) this.files.set(m[1], { handle: h, dir: dir, name: name, path: path + name });
+        }
+      }
+    };
+    await walk(this.handle, '');
+    await this.makeUrls([...this.files.keys()]);
+  }
+
+  async makeUrls(ids) {
+    for (let i = 0; i < ids.length; i += PR_LOCAL.blobBatch) {
+      await Promise.all(ids.slice(i, i + PR_LOCAL.blobBatch).map(async (id) => {
+        const f = this.files.get(id);
+        if (!f || this.urls.has(id)) return;
+        try { this.urls.set(id, URL.createObjectURL(await f.handle.getFile())); } catch (e) { console.error('local file', f.name, e); }
+      }));
+    }
+  }
+
+  url(id) { return this.urls.get(id) || ''; }
+
+  isVideo(id) {
+    const f = this.files.get(id);
+    return !!f && PR_LOCAL.videoNameRe.test(f.name);
+  }
+
+  async file(id) {
+    const f = this.files.get(id);
+    return f ? f.handle.getFile() : null;
+  }
+
+  async readText(name) {
+    try {
+      const h = await this.handle.getFileHandle(name);
+      return await (await h.getFile()).text();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async writeText(name, text) {
+    const h = await this.handle.getFileHandle(name, { create: true });
+    const w = await h.createWritable();
+    await w.write(text);
+    await w.close();
+  }
+
+  async addFile(name, blob) {
+    const id = PrLocalUtil.fileId();
+    const fileName = PR_LOCAL.prefix + id + '__' + (PrLocalUtil.safeName(name) || 'file');
+    const h = await this.handle.getFileHandle(fileName, { create: true });
+    const w = await h.createWritable();
+    await w.write(blob);
+    await w.close();
+    this.files.set(id, { handle: h, dir: this.handle, name: fileName, path: fileName });
+    await this.makeUrls([id]);
+    return id;
+  }
+
+  async startFile(name) {
+    const id = PrLocalUtil.fileId();
+    const fileName = PR_LOCAL.prefix + id + '__' + (PrLocalUtil.safeName(name) || 'file');
+    const h = await this.handle.getFileHandle(fileName, { create: true });
+    const writer = await h.createWritable();
+    return { id: id, handle: h, fileName: fileName, writer: writer };
+  }
+
+  async finishFile(job) {
+    await job.writer.close();
+    this.files.set(job.id, { handle: job.handle, dir: this.handle, name: job.fileName, path: job.fileName });
+    await this.makeUrls([job.id]);
+  }
+
+  async trash(id) {
+    const f = this.files.get(id);
+    if (!f) return;
+    try {
+      const trash = await this.handle.getDirectoryHandle(PR_LOCAL.trashFolder, { create: true });
+      const src = await f.handle.getFile();
+      const dst = await trash.getFileHandle(f.name, { create: true });
+      const w = await dst.createWritable();
+      await w.write(src);
+      await w.close();
+      await f.dir.removeEntry(f.name);
+      this.files.delete(id);
+    } catch (e) {
+      console.error('local trash failed', f.name, e);
+    }
+  }
+}
+
+// ===== LOCAL MODE: SHEETS (pr_backup.json) =====
+class PrLocalSheets {
+  constructor(folder) {
+    this.folder = folder;
+    this.payload = null;
+    this.saving = null;
+    this.dirty = false;
+    this.lastText = '';
+    this.onError = null;
+  }
+
+  async load() {
+    const text = await this.folder.readText(PR_LOCAL.backupFile);
+    if (text === null) return false;
+    const data = JSON.parse(text);
+    if (!data || data.kind !== 'prompt-reel-backup' || !Array.isArray(data.sheets)) throw new Error(PR_LOCAL.messages.badBackup);
+    this.payload = data;
+    this.lastText = text;
+    this.ensureAll();
+    return true;
+  }
+
+  async create() {
+    this.payload = { version: 1, kind: 'prompt-reel-backup', exportedAt: new Date().toISOString(), folderIds: { main: '', ref: '' }, sheets: [] };
+    this.ensureAll();
+    await this.saveNow();
+  }
+
+  ensureAll() {
+    const S = PR_LOCAL.sheets, C = PR_LOCAL.columns;
+    this.ensure(S.posts, C.posts);
+    this.ensure(S.comments, C.comments);
+    this.ensure(S.board, C.board);
+    this.ensure(S.announce, C.announce);
+    this.ensure(S.links, C.links);
+    this.ensure(S.dict, C.dict);
+    this.ensure(S.tag, C.tag);
+    this.ensure(S.modelVotes, C.modelVotes);
+    this.ensure(S.modelInfo, C.modelInfo);
+    if (!this.find(S.admin)) this.payload.sheets.push({ name: S.admin, rows: PR_LOCAL.adminRows.map(function (r) { return r.slice(); }) });
+  }
+
+  ensure(name, header) {
+    let sh = this.find(name);
+    if (!sh) { sh = { name: name, rows: [] }; this.payload.sheets.push(sh); }
+    if (!sh.rows.length) sh.rows.push(header.slice());
+    else for (let i = 0; i < header.length; i++) if (sh.rows[0][i] === undefined || sh.rows[0][i] === '') sh.rows[0][i] = header[i];
+    return sh;
+  }
+
+  find(name) { return this.payload.sheets.find(function (s) { return s.name === name; }) || null; }
+
+  rows(name) { return this.find(name).rows; }
+
+  data(name) { return this.rows(name).slice(1); }
+
+  width(name) {
+    const key = Object.keys(PR_LOCAL.sheets).find(function (k) { return PR_LOCAL.sheets[k] === name; });
+    const cols = PR_LOCAL.columns[key];
+    return Math.max(this.rows(name)[0].length, cols ? cols.length : 0);
+  }
+
+  append(name, row) {
+    const w = this.width(name);
+    const r = row.slice();
+    while (r.length < w) r.push('');
+    this.rows(name).push(r);
+    return r;
+  }
+
+  removeWhere(name, test) {
+    const rows = this.rows(name);
+    const kept = [rows[0]];
+    const removed = [];
+    for (let i = 1; i < rows.length; i++) (test(rows[i]) ? removed : kept).push(rows[i]);
+    this.find(name).rows = kept;
+    return removed;
+  }
+
+  findRow(name, id) {
+    const rows = this.rows(name);
+    for (let i = 1; i < rows.length; i++) if (String(rows[i][0]) === String(id) && rows[i][0] !== '') return rows[i];
+    return null;
+  }
+
+  cell(name, r, c) {
+    const row = this.rows(name)[r];
+    return row && row[c] !== undefined ? row[c] : '';
+  }
+
+  setCell(name, r, c, value) {
+    const rows = this.rows(name);
+    while (rows.length <= r) rows.push([]);
+    const row = rows[r];
+    while (row.length <= c) row.push('');
+    row[c] = value;
+  }
+
+  save() {
+    this.dirty = true;
+    if (!this.saving) this.saving = this.flush();
+    return this.saving;
+  }
+
+  async flush() {
+    try {
+      while (this.dirty) {
+        this.dirty = false;
+        await this.saveNow();
+      }
+    } catch (e) {
+      console.error(e);
+      if (this.onError) this.onError(e);
+    } finally {
+      this.saving = null;
+    }
+  }
+
+  async saveNow() {
+    this.payload.exportedAt = new Date().toISOString();
+    const text = JSON.stringify(this.payload);
+    if (this.lastText) await this.folder.writeText(PR_LOCAL.prevFile, this.lastText);
+    await this.folder.writeText(PR_LOCAL.backupFile, text);
+    this.lastText = text;
+    if (this.onSaved) this.onSaved();
+  }
+}
+
+// ===== LOCAL MODE: EXCEL FILE (SAME TABLES AS pr_backup.json) =====
+class PrLocalXlsx {
+  constructor(folder, sheets) {
+    this.folder = folder;
+    this.sheets = sheets;
+    this.timer = null;
+    this.running = null;
+    this.again = false;
+    this.onState = null;
+    this.lastState = '';
+  }
+
+  schedule() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.write(), PR_LOCAL.xlsx.delayMs);
+  }
+
+  write() {
+    if (this.running) { this.again = true; return this.running; }
+    this.running = this.writeNow().then(() => {
+      this.lastState = PrLocalUtil.fill(PR_LOCAL.labels.xlsxSaved, { time: PrLocalUtil.stamp(new Date()) });
+    }, (e) => {
+      console.error(e);
+      this.lastState = PR_LOCAL.labels.xlsxFailed + (e.message || e);
+    }).then(() => {
+      if (this.onState) this.onState(this.lastState);
+      this.running = null;
+      if (this.again) { this.again = false; this.schedule(); }
+    });
+    return this.running;
+  }
+
+  async writeNow() {
+    const X = PR_LOCAL.xlsx;
+    const bytes = await this.build(this.sheets.payload.sheets);
+    const dir = this.folder.handle;
+    let existing = null;
+    try { existing = await (await dir.getFileHandle(X.fileName)).getFile(); } catch (e) { existing = null; }
+    if (existing && !(await this.ours(existing))) await this.keepOriginal(existing);
+    const h = await dir.getFileHandle(X.fileName, { create: true });
+    const w = await h.createWritable();
+    await w.write(bytes);
+    await w.close();
+  }
+
+  async ours(file) {
+    const tail = new Uint8Array(await file.slice(Math.max(0, file.size - 200)).arrayBuffer());
+    return new TextDecoder().decode(tail).indexOf(PR_LOCAL.xlsx.marker) !== -1;
+  }
+
+  async keepOriginal(file) {
+    const trash = await this.folder.handle.getDirectoryHandle(PR_LOCAL.trashFolder, { create: true });
+    let name = PR_LOCAL.xlsx.fileName;
+    for (let i = 1; ; i++) {
+      try { await trash.getFileHandle(name); name = PR_LOCAL.xlsx.fileName.replace(/\.xlsx$/, '_' + i + '.xlsx'); } catch (e) { break; }
+    }
+    const h = await trash.getFileHandle(name, { create: true });
+    const w = await h.createWritable();
+    await w.write(file);
+    await w.close();
+  }
+
+  // ----- XML -----
+  esc(v) {
+    return String(v).replace(PR_LOCAL.xlsx.badXml, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  colName(i) {
+    let s = '';
+    for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+    return s;
+  }
+
+  cell(v, ref, header) {
+    const st = header ? ' s="1"' : '';
+    if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>';
+    if (typeof v === 'boolean') return '<c r="' + ref + '"' + st + ' t="b"><v>' + (v ? 1 : 0) + '</v></c>';
+    if (v === null || v === undefined || v === '') return '';
+    const text = String(typeof v === 'object' ? JSON.stringify(v) : v).slice(0, PR_LOCAL.xlsx.cellMax);
+    return '<c r="' + ref + '"' + st + ' t="inlineStr"><is><t xml:space="preserve">' + this.esc(text) + '</t></is></c>';
+  }
+
+  sheetXml(rows) {
+    const X = PR_LOCAL.xlsx;
+    const width = rows.reduce((m, r) => Math.max(m, r.length), 1);
+    const cols = [];
+    for (let c = 0; c < width; c++) {
+      let len = X.colWidthMin;
+      rows.slice(0, X.sampleRows).forEach((r) => { len = Math.max(len, Math.min(X.colWidthMax, String(r[c] == null ? '' : r[c]).length + 2)); });
+      cols.push('<col min="' + (c + 1) + '" max="' + (c + 1) + '" width="' + len + '" customWidth="1"/>');
+    }
+    const body = rows.map((r, i) => '<row r="' + (i + 1) + '">' + r.map((v, c) => this.cell(v, this.colName(c) + (i + 1), i === 0)).join('') + '</row>').join('');
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      '<cols>' + cols.join('') + '</cols><sheetData>' + body + '</sheetData></worksheet>';
+  }
+
+  sheetName(name, used) {
+    const X = PR_LOCAL.xlsx;
+    let base = String(name || 'sheet').replace(X.sheetNameBad, '_').slice(0, X.sheetNameMax) || 'sheet';
+    let out = base;
+    for (let i = 2; used[out.toLowerCase()]; i++) out = base.slice(0, X.sheetNameMax - String(i).length - 1) + '_' + i;
+    used[out.toLowerCase()] = true;
+    return out;
+  }
+
+  files(sheets) {
+    const used = {};
+    const names = sheets.map((sh) => this.sheetName(sh.name, used));
+    const out = [];
+    out.push(['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' +
+      names.map((n, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>']);
+    out.push(['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>']);
+    out.push(['docProps/app.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>' + PR_LOCAL.xlsx.marker + '</Application></Properties>']);
+    out.push(['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+      names.map((n, i) => '<sheet name="' + this.esc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets></workbook>']);
+    out.push(['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      names.map((n, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') +
+      '<Relationship Id="rId' + (names.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>']);
+    out.push(['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+      '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+      '</styleSheet>']);
+    sheets.forEach((sh, i) => out.push(['xl/worksheets/sheet' + (i + 1) + '.xml', this.sheetXml(sh.rows || [])]));
+    return out;
+  }
+
+  async build(sheets) {
+    return PrLocalZip.build(this.files(sheets), PR_LOCAL.xlsx.marker);
+  }
+}
+
+// ===== LOCAL MODE: ZIP (DEFLATE WHEN AVAILABLE) =====
+class PrLocalZip {
+  static crcTable() {
+    if (this.table) return this.table;
+    this.table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      this.table[n] = c >>> 0;
+    }
+    return this.table;
+  }
+
+  static crc(bytes) {
+    const t = this.crcTable();
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) c = t[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  static async deflate(bytes) {
+    if (typeof CompressionStream === 'undefined') return null;
+    try {
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch (e) {
+      return null;
+    }
+  }
+
+  static async build(files, comment) {
+    const enc = new TextEncoder();
+    const parts = [], central = [];
+    const now = new Date();
+    const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+    const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    let offset = 0;
+    for (const [name, text] of files) {
+      const nameBytes = enc.encode(name);
+      const raw = enc.encode(text);
+      const packed = await this.deflate(raw);
+      const method = packed && packed.length < raw.length ? 8 : 0;
+      const data = method ? packed : raw;
+      const crc = this.crc(raw);
+      const head = new DataView(new ArrayBuffer(30));
+      head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true); head.setUint16(8, method, true); head.setUint16(10, dosTime, true); head.setUint16(12, dosDate, true);
+      head.setUint32(14, crc, true); head.setUint32(18, data.length, true); head.setUint32(22, raw.length, true); head.setUint16(26, nameBytes.length, true);
+      parts.push(new Uint8Array(head.buffer), nameBytes, data);
+      const cd = new DataView(new ArrayBuffer(46));
+      cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, 0x0800, true); cd.setUint16(10, method, true); cd.setUint16(12, dosTime, true); cd.setUint16(14, dosDate, true);
+      cd.setUint32(16, crc, true); cd.setUint32(20, data.length, true); cd.setUint32(24, raw.length, true); cd.setUint16(28, nameBytes.length, true); cd.setUint32(42, offset, true);
+      central.push(new Uint8Array(cd.buffer), nameBytes);
+      offset += 30 + nameBytes.length + data.length;
+    }
+    const cdSize = central.reduce((n, b) => n + b.length, 0);
+    const commentBytes = enc.encode(comment || '');
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true); end.setUint16(20, commentBytes.length, true);
+    return new Blob(parts.concat(central, [new Uint8Array(end.buffer), commentBytes]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+}
+
+// ===== LOCAL MODE: BACKEND (SAME ANSWERS AS Code.gs) =====
+class PrLocalBackend {
+  constructor(folder, sheets) {
+    this.folder = folder;
+    this.sheets = sheets;
+    this.chunks = new Map();
+    this.streams = new Map();
+    this.done = new Map();
+    const C = PR_LOCAL.columns.posts;
+    this.col = {};
+    C.forEach((name, i) => { this.col[name] = i; });
+  }
+
+  // ----- READ -----
+  async get(params) {
+    if (params.stage === 'login') return { enabled: false, message: '', image: '', options: this.options() };
+    if (params.attachment) return this.readAttachmentText(params.postId, params.attachment);
+    if (params.detailId) return this.detail(params.detailId);
+    if (params.stage === 'parents') {
+      return { posts: this.allPosts().filter((p) => (p.type || 'image') === 'image').map((p) => this.trim(p)), options: this.options(), announce: this.announce(), links: this.links(), modelVotes: this.modelVotes(), modelInfo: this.modelInfo(), stage: 'parents' };
+    }
+    const full = { posts: this.allPosts(), comments: this.comments(), board: this.board(), dictionary: this.dictionary(), tagYomi: this.tagYomi(), options: this.options(), announce: this.announce(), links: this.links(), modelVotes: this.modelVotes(), modelInfo: this.modelInfo() };
+    if (params.stage === 'rest') full.stage = 'rest';
+    return full;
+  }
+
+  postRows() { return this.sheets.data(PR_LOCAL.sheets.posts).filter((r) => r[0]); }
+
+  allPosts() { return this.postRows().map((r) => this.parsePost(r)); }
+
+  parsePost(row) {
+    const U = PrLocalUtil;
+    return {
+      id: row[0], timestamp: U.iso(row[1]), imageUrl: row[2], title: row[3] || '', author: row[4] || '',
+      prompt: row[5] || '', negativePrompt: row[6] || '', settings: U.json(row[7] || '{}', {}),
+      tags: row[8] ? String(row[8]).split(',').map((t) => t.trim()).filter(Boolean) : [],
+      memo: row[9] || '', shareId: row[10] || '', downloadCount: Number(row[11]) || 0, likeCount: Number(row[12]) || 0,
+      type: row[13] || 'image', basePromptId: row[14] || '', parentId: row[15] || '',
+      referenceImages: this.list(row[16]), requestId: row[17] || '', fixContent: row[18] || '', fixRequestId: row[19] || '',
+      dislikeCount: Number(row[20]) || 0, hasEditPassword: !!String(row[21] || '').trim(), variants: this.variants(row[22]),
+      refId: row[23] || '', category: row[24] || '', videoSourceId: row[25] || '', research: String(row[26] || '').trim() === '1',
+      modelFile: this.modelFile(row[27]), modelIds: row[28] || '', attachments: this.attachments(row[29])
+    };
+  }
+
+  list(raw) {
+    const v = PrLocalUtil.json(raw, []);
+    return Array.isArray(v) ? v : [];
+  }
+
+  modelFile(raw) {
+    const o = PrLocalUtil.json(raw, null);
+    return o && o.url ? { url: String(o.url), name: String(o.name || ''), size: Number(o.size) || 0 } : null;
+  }
+
+  attachments(raw) {
+    return this.list(raw).filter((a) => a && a.url).map((a) => ({ url: String(a.url), name: String(a.name || ''), size: Number(a.size) || 0 }));
+  }
+
+  variants(raw) {
+    return this.list(raw).map((v) => {
+      const settings = v && typeof v.settings === 'string' ? PrLocalUtil.json(v.settings, {}) : (v && v.settings && typeof v.settings === 'object' ? v.settings : {});
+      return { imageUrl: (v && v.imageUrl) || '', prompt: (v && v.prompt) || '', negativePrompt: (v && v.negativePrompt) || '', settings: settings };
+    }).filter((v) => v.imageUrl);
+  }
+
+  trim(p) {
+    const strip = (s) => {
+      const out = {};
+      const src = s && typeof s === 'object' ? s : {};
+      Object.keys(src).forEach((k) => { if (k !== 'characterPrompt' && k !== 'characterNegative' && k !== 'characters') out[k] = src[k]; });
+      return out;
+    };
+    const t = Object.assign({}, p, { prompt: '', negativePrompt: '', settings: strip(p.settings), partial: true });
+    t.variants = (p.variants || []).map((v) => Object.assign({}, v, { prompt: '', negativePrompt: '', settings: strip(v.settings) }));
+    return t;
+  }
+
+  detail(key) {
+    const all = this.allPosts();
+    const post = all.find((p) => String(p.id) === String(key) || String(p.shareId) === String(key));
+    if (!post) return { post: null };
+    const U = PrLocalUtil;
+    const rel = {};
+    U.idList(post.basePromptId).forEach((id) => { rel[id] = true; });
+    ['parentId', 'requestId', 'refId', 'videoSourceId'].forEach((k) => { if (post[k]) rel[post[k]] = true; });
+    U.idList(post.fixRequestId).forEach((id) => { rel[id] = true; });
+    U.idList(post.modelIds).forEach((id) => { rel[id] = true; });
+    const me = String(post.id);
+    all.forEach((p) => {
+      if (String(p.id) === me) return;
+      if ([p.parentId, p.requestId, p.refId, p.videoSourceId].map(String).indexOf(me) !== -1) rel[p.id] = true;
+      if (U.idList(p.fixRequestId).indexOf(me) !== -1 || U.idList(p.basePromptId).indexOf(me) !== -1 || U.idList(p.modelIds).indexOf(me) !== -1) rel[p.id] = true;
+    });
+    return { post: post, related: all.filter((p) => rel[p.id]), comments: this.comments().filter((c) => String(c.postId) === me), options: this.options() };
+  }
+
+  options() {
+    const opts = Object.assign({}, PR_LOCAL.defaultOptions, { dislikeThreshold: PR_LOCAL.dislikeThreshold });
+    const raw = String(this.sheets.cell(PR_LOCAL.sheets.admin, 1, 1) || '').trim();
+    const parsed = PrLocalUtil.json(raw, null);
+    if (parsed) {
+      Object.keys(PR_LOCAL.defaultOptions).forEach((k) => { if (typeof parsed[k] === 'boolean') opts[k] = parsed[k]; });
+      if (typeof parsed.dislikeThreshold === 'number' && parsed.dislikeThreshold > 0) opts.dislikeThreshold = Math.floor(parsed.dislikeThreshold);
+    }
+    return opts;
+  }
+
+  comments() {
+    return this.sheets.data(PR_LOCAL.sheets.comments).filter((r) => r[0] && r[1]).map((r) => ({ id: r[0], postId: String(r[1]), timestamp: PrLocalUtil.iso(r[2]), name: r[3] || '', body: r[4] || '' }));
+  }
+
+  board() {
+    return this.sheets.data(PR_LOCAL.sheets.board).filter((r) => r[0]).map((r) => ({
+      id: r[0], timestamp: PrLocalUtil.iso(r[1]), name: r[2] || '', body: r[3] || '', goodCount: Number(r[4]) || 0, badCount: Number(r[5]) || 0,
+      images: this.list(r[6]), parentId: r[7] || '', title: r[8] || '', attachments: this.attachments(r[9])
+    }));
+  }
+
+  announce() {
+    return this.sheets.data(PR_LOCAL.sheets.announce).filter((r) => r[0]).map((r) => ({ id: r[0], timestamp: PrLocalUtil.iso(r[1]), title: r[2] || '', body: r[3] || '', images: this.list(r[4]) }));
+  }
+
+  links() {
+    return this.sheets.data(PR_LOCAL.sheets.links).filter((r) => r[0]).map((r) => ({ id: r[0], timestamp: PrLocalUtil.iso(r[1]), title: r[2] || '', description: r[3] || '', url: r[4] || '', genre: r[5] || '' }));
+  }
+
+  dictionary() {
+    return this.sheets.data(PR_LOCAL.sheets.dict).filter((r) => String(r[0] || '').trim()).map((r) => ({ en: String(r[0]).trim(), ja: String(r[1] || '').trim(), keywords: String(r[2] || '').trim(), genre: String(r[3] || '').trim() }));
+  }
+
+  tagYomi() {
+    const map = {};
+    this.sheets.data(PR_LOCAL.sheets.tag).forEach((r) => {
+      const tag = String(r[0] || '').trim(), yomi = String(r[1] || '').trim();
+      if (tag && yomi) map[tag] = yomi;
+    });
+    return map;
+  }
+
+  modelVotes() {
+    const out = {};
+    this.sheets.data(PR_LOCAL.sheets.modelVotes).forEach((r) => {
+      if (PR_LOCAL.modelVoteIdRe.test(String(r[0] || ''))) out[String(r[0])] = { likeCount: Number(r[1]) || 0, dislikeCount: Number(r[2]) || 0 };
+    });
+    return out;
+  }
+
+  modelInfo() {
+    const out = {};
+    this.sheets.data(PR_LOCAL.sheets.modelInfo).forEach((r) => {
+      const hash = String(r[0] || '').toLowerCase();
+      if (!PR_LOCAL.modelHashRe.test(hash)) return;
+      out[hash] = { source: String(r[1] || ''), modelId: Number(r[2]) || 0, versionId: Number(r[3]) || 0, modelName: String(r[4] || ''), versionName: String(r[5] || ''), type: String(r[6] || ''), baseModel: String(r[7] || ''), trainedWords: String(r[8] || ''), updatedAt: String(r[9] || '') };
+    });
+    return out;
+  }
+
+  async readAttachmentText(postId, fileId) {
+    const row = this.sheets.findRow(PR_LOCAL.sheets.posts, postId);
+    let list = row ? this.attachments(row[29]) : null;
+    if (!list) {
+      const b = this.sheets.findRow(PR_LOCAL.sheets.board, postId);
+      if (!b) return { success: false, error: '対象の投稿が見つかりません' };
+      list = this.attachments(b[9]);
+    }
+    const hit = list.find((a) => PrLocalUtil.idOf(a.url) === String(fileId || ''));
+    if (!hit) return { success: false, error: PR_LOCAL.messages.notAttachment };
+    const file = await this.folder.file(String(fileId));
+    if (!file) return { success: false, error: PR_LOCAL.messages.notFound + hit.name };
+    if (file.size > PR_LOCAL.attachTextMaxBytes) return { success: false, error: PR_LOCAL.messages.tooBig };
+    return { success: true, name: hit.name, text: await file.text() };
+  }
+
+  // ----- WRITE -----
+  async post(body) {
+    const action = body.action || 'post';
+    const fn = this.actions()[action] || this.actions().post;
+    const result = await fn.call(this, body);
+    if (!['loginAuth', 'adminAuth', 'ownerAuth', 'getContacts', 'videoChunk', 'uploadChunk', 'modelUploadStart', 'modelUploadChunk', 'backup'].includes(action) && result && result.success !== false) await this.sheets.save();
+    if (['post', 'adminUpdate', 'ownerUpdate'].includes(action) && result && result.success && this.onPostsChanged) this.onPostsChanged();
+    return result;
+  }
+
+  actions() {
+    return {
+      post: this.newPost, like: this.like, dislike: this.dislike, download: this.download,
+      uploadChunk: this.uploadChunk, modelUploadStart: this.modelUploadStart, modelUploadChunk: this.modelUploadChunk, videoChunk: this.videoChunk,
+      contact: this.contact, loginAuth: this.ok, adminAuth: this.ok, ownerAuth: this.ok, adminSetLoginPassword: this.setLoginPassword,
+      getContacts: this.getContacts, markContactRead: this.markContactRead, comment: this.comment, adminDeleteComment: this.deleteComment,
+      adminUpdate: this.updatePost, ownerUpdate: this.updatePost, adminDelete: this.deletePost, adminSetResearch: this.setResearch,
+      adminSetOptions: this.setOptions, board: this.boardPost, boardVote: this.boardVote, adminDeleteBoard: this.deleteBoard,
+      adminEditBoard: this.editBoard, announce: this.announcePost, adminDeleteAnnounce: this.deleteAnnounce, adminEditAnnounce: this.editAnnounce,
+      linkAdd: this.linkAdd, linkUpdate: this.linkUpdate, linkDelete: this.linkDelete, linkReorder: this.linkReorder,
+      modelInfoSave: this.modelInfoSave, backup: this.backup
+    };
+  }
+
+  async ok() { return { success: true, token: '' }; }
+
+  async backup() { return { success: true, local: true }; }
+
+  // ----- UPLOADS -----
+  async uploadChunk(body) {
+    const id = String(body.uploadId || '');
+    if (!this.chunks.has(id)) this.chunks.set(id, []);
+    this.chunks.get(id)[Number(body.index)] = String(body.data || '');
+    return { success: true, index: Number(body.index), done: Number(body.index) + 1 >= Number(body.total) };
+  }
+
+  bytesOf(obj) {
+    if (!obj) return null;
+    if (obj.imageBase64) return PrLocalUtil.b64ToBytes(obj.imageBase64);
+    const id = String(obj.imageUploadId || '');
+    if (!id) return null;
+    const parts = this.chunks.get(id) || [];
+    const total = Number(obj.imageUploadChunks || 0);
+    for (let i = 0; i < total; i++) if (typeof parts[i] !== 'string') return null;
+    this.chunks.delete(id);
+    return PrLocalUtil.b64ToBytes(parts.slice(0, total).join(''));
+  }
+
+  async saveImage(obj, fallbackName) {
+    const bytes = this.bytesOf(obj);
+    if (!bytes) return '';
+    const id = await this.folder.addFile(obj.imageName || fallbackName, new Blob([bytes], { type: obj.imageMime || 'image/png' }));
+    return PR_LOCAL.thumbUrl(id);
+  }
+
+  async saveVariants(variants) {
+    const out = [];
+    for (const v of variants || []) {
+      let imageUrl = String(v.imageUrl || '');
+      const saved = await this.saveImage(v, 'variant_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+      if (saved) imageUrl = saved;
+      out.push({ imageUrl: imageUrl, prompt: v.prompt || '', negativePrompt: v.negativePrompt || '', settings: v.settings || {} });
+    }
+    return out;
+  }
+
+  async saveRefs(dataUrls) {
+    const out = [];
+    for (const d of dataUrls || []) {
+      const name = 'ref_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '.jpg';
+      const id = await this.folder.addFile(name, new Blob([PrLocalUtil.b64ToBytes(d)], { type: 'image/jpeg' }));
+      out.push(PR_LOCAL.thumbUrl(id));
+    }
+    return out;
+  }
+
+  async trashUrls(urls) {
+    for (const u of urls || []) {
+      for (const id of PrLocalUtil.collectIds(typeof u === 'string' ? u : (u && u.url))) await this.folder.trash(id);
+    }
+  }
+
+  async modelUploadStart(body) {
+    const forAttachment = body.purpose === 'attachment';
+    const name = String(body.name || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim().slice(0, 200);
+    const size = Math.floor(Number(body.size) || 0);
+    if (!name) return { success: false, error: 'ファイル名がありません' };
+    const ext = (/\.([A-Za-z0-9]+)$/.exec(name) || [])[1];
+    if (!forAttachment && (!ext || PR_LOCAL.modelExtensions.indexOf(ext.toLowerCase()) === -1)) {
+      return { success: false, error: 'この形式のファイルは投稿できません(' + PR_LOCAL.modelExtensions.map((x) => '.' + x).join(' / ') + ')' };
+    }
+    if (!(size > 0)) return { success: false, error: 'ファイルが空です' };
+    if (size > PR_LOCAL.modelMaxBytes) return { success: false, error: 'ファイルが大きすぎます(' + Math.floor(PR_LOCAL.modelMaxBytes / 1024 / 1024 / 1024) + 'GBまで)' };
+    const job = await this.folder.startFile(name);
+    const uploadId = PrLocalUtil.uuid().replace(/-/g, '');
+    this.streams.set(uploadId, Object.assign(job, { size: size, name: name, received: 0 }));
+    return { success: true, uploadId: uploadId, chunkBytes: PR_LOCAL.modelChunkBytes, size: size };
+  }
+
+  async modelUploadChunk(body) {
+    const uploadId = String(body.uploadId || '');
+    const done = this.done.get(uploadId);
+    if (done) return { success: true, done: true, received: done.size };
+    const job = this.streams.get(uploadId);
+    if (!job) return { success: false, error: 'expired' };
+    if (body.query) return { success: true, done: false, received: job.received };
+    const offset = Math.floor(Number(body.offset));
+    const bytes = PrLocalUtil.b64ToBytes(body.data || '');
+    if (!(offset >= 0) || !bytes.length || offset + bytes.length > job.size) return { success: false, error: '不正なチャンクです' };
+    await job.writer.write({ type: 'write', position: offset, data: bytes });
+    job.received = Math.max(job.received, offset + bytes.length);
+    if (job.received < job.size) return { success: true, done: false, received: job.received };
+    await this.folder.finishFile(job);
+    this.streams.delete(uploadId);
+    this.done.set(uploadId, { id: job.id, name: job.name, size: job.size });
+    return { success: true, done: true, received: job.size };
+  }
+
+  async uploadFile(file, onProgress, opts) {
+    const start = await this.modelUploadStart({ name: file.name, size: file.size, purpose: opts && opts.purpose });
+    if (!start.success) throw new Error(start.error);
+    const job = this.streams.get(start.uploadId);
+    onProgress(0, file.size);
+    for (let offset = 0; offset < file.size; offset += PR_LOCAL.modelChunkBytes) {
+      await job.writer.write({ type: 'write', position: offset, data: file.slice(offset, offset + PR_LOCAL.modelChunkBytes) });
+      onProgress(Math.min(file.size, offset + PR_LOCAL.modelChunkBytes), file.size);
+    }
+    await this.folder.finishFile(job);
+    this.streams.delete(start.uploadId);
+    this.done.set(start.uploadId, { id: job.id, name: job.name, size: job.size });
+    return start.uploadId;
+  }
+
+  takeUpload(uploadId) {
+    const done = this.done.get(String(uploadId || ''));
+    if (!done) return null;
+    this.done.delete(String(uploadId));
+    return { url: PR_LOCAL.fileUrl(done.id), name: done.name, size: done.size };
+  }
+
+  async videoChunk(body) {
+    const id = String(body.fileId || '');
+    const file = await this.folder.file(id);
+    if (!file) return { success: false, error: '動画ファイルが見つかりません' };
+    const offset = Math.max(0, Math.floor(Number(body.offset) || 0));
+    const want = Math.min(Math.max(1, Math.floor(Number(body.length) || PR_LOCAL.videoChunkBytes)), PR_LOCAL.videoChunkBytes);
+    const mime = file.type || 'application/octet-stream';
+    if (offset >= file.size) return { success: true, base64: '', size: file.size, mime: mime, offset: offset, length: 0, eof: true };
+    const bytes = new Uint8Array(await file.slice(offset, offset + want).arrayBuffer());
+    return { success: true, base64: PrLocalUtil.bytesToB64(bytes), size: file.size, mime: mime, offset: offset, length: bytes.length, eof: offset + bytes.length >= file.size };
+  }
+
+  // ----- ATTACHMENTS -----
+  normalizeAttachments(list, current) {
+    const keep = [], add = [];
+    if (!Array.isArray(list)) return { keep: keep, add: add };
+    if (list.length > PR_LOCAL.attachMaxFiles) throw new Error('添付資料は1つの投稿に ' + PR_LOCAL.attachMaxFiles + ' 個までです');
+    list.forEach((a) => {
+      if (!a) return;
+      if (a.url) {
+        const hit = (current || []).find((c) => c.url === String(a.url));
+        if (hit) keep.push(hit);
+        return;
+      }
+      if (a.uploadId) {
+        const done = this.done.get(String(a.uploadId));
+        if (!done) throw new Error('添付資料のアップロードが完了していません。もう一度投稿してください: ' + String(a.name || ''));
+        add.push({ uploadId: a.uploadId, name: PrLocalUtil.safeName(a.name) || done.name });
+        return;
+      }
+      const name = PrLocalUtil.safeName(a.name);
+      if (!name) throw new Error('添付資料のファイル名がありません');
+      const ext = ((/\.([A-Za-z0-9]+)$/.exec(name) || [])[1] || '').toLowerCase();
+      const blob = new Blob([typeof a.text === 'string' ? a.text : ''], { type: (PR_LOCAL.attachTypes[ext] || 'text/plain') + '; charset=utf-8' });
+      if (blob.size > PR_LOCAL.attachTextMaxBytes) throw new Error('添付資料が大きすぎます(本文を直接送るテキストは 2MB まで): ' + name);
+      add.push({ blob: blob, name: name, size: blob.size });
+    });
+    return { keep: keep, add: add };
+  }
+
+  async saveAttachments(add) {
+    const out = [];
+    for (const a of add || []) {
+      if (a.uploadId) {
+        const got = this.takeUpload(a.uploadId);
+        if (!got) throw new Error('添付資料のアップロードが完了していません: ' + a.name);
+        out.push({ url: got.url, name: a.name || got.name, size: got.size });
+      } else {
+        const id = await this.folder.addFile(a.name, a.blob);
+        out.push({ url: PR_LOCAL.fileUrl(id), name: a.name, size: a.size });
+      }
+    }
+    return out;
+  }
+
+  // ----- NOVEL -----
+  resolveNovelMedia(scenario) {
+    const N = PR_LOCAL.novel;
+    const slots = [];
+    (scenario || []).forEach((sc) => {
+      if (!sc || typeof sc !== 'object') return;
+      N.block.forEach((f) => slots.push({ obj: sc, id: f[0], url: f[1], size: f[2] }));
+      (Array.isArray(sc.lines) ? sc.lines : []).forEach((l) => { if (l && typeof l === 'object') N.line.forEach((f) => slots.push({ obj: l, id: f[0], url: f[1], size: f[2] })); });
+    });
+    const used = slots.filter((s) => s.obj[s.id]);
+    used.forEach((s) => { if (!this.done.has(String(s.obj[s.id]))) throw new Error('ノベルゲームの音声・動画のアップロードが完了していません。もう一度投稿してください'); });
+    const taken = {};
+    used.forEach((s) => {
+      const key = String(s.obj[s.id]);
+      if (!taken[key]) taken[key] = this.takeUpload(key);
+      s.obj[s.url] = '?id=' + PrLocalUtil.idOf(taken[key].url);
+      s.obj[s.size] = taken[key].size;
+      if (s.url === 'bg') s.obj.own = true;
+      delete s.obj[s.id];
+    });
+    (scenario || []).forEach((sc) => this.cleanScene(sc));
+    return scenario;
+  }
+
+  cleanScene(sc) {
+    const N = PR_LOCAL.novel;
+    if (!sc || typeof sc !== 'object') return;
+    const name = (v) => PrLocalUtil.safeName(v).slice(0, N.nameMax);
+    sc.bgKind = N.bgKinds.indexOf(sc.bgKind) !== -1 ? sc.bgKind : 'image';
+    ['bgSound', 'sceneStart'].forEach((k) => { if (sc[k] !== undefined) sc[k] = sc[k] === true; });
+    ['soundLoop', 'sceneSoundLoop', 'bgmLoop'].forEach((k) => { if (sc[k] !== undefined) sc[k] = sc[k] !== false; });
+    if (sc.sceneTitle !== undefined) sc.sceneTitle = String(sc.sceneTitle || '').slice(0, N.titleMax);
+    ['bgName', 'soundName', 'sceneSoundName', 'bgmName'].forEach((k) => { if (sc[k] !== undefined) sc[k] = name(sc[k]); });
+    ['bgSize', 'soundSize', 'sceneSoundSize', 'bgmSize'].forEach((k) => { if (sc[k] !== undefined) sc[k] = Number(sc[k]) || 0; });
+    (Array.isArray(sc.lines) ? sc.lines : []).forEach((l) => {
+      if (!l || typeof l !== 'object') return;
+      ['voiceName', 'soundName'].forEach((k) => { if (l[k] !== undefined) l[k] = name(l[k]); });
+      ['voiceSize', 'soundSize'].forEach((k) => { if (l[k] !== undefined) l[k] = Number(l[k]) || 0; });
+      if (l.soundLoop !== undefined) l.soundLoop = l.soundLoop === true;
+    });
+  }
+
+  async novelSettings(settings, novelImages) {
+    const s = settings && typeof settings === 'object' ? settings : {};
+    const scenario = Array.isArray(s.scenario) ? s.scenario : [];
+    this.resolveNovelMedia(scenario);
+    if (!novelImages || !novelImages.length) {
+      scenario.forEach((sc) => { if (sc && sc.own !== true) delete sc.own; });
+      s.scenario = scenario;
+      return s;
+    }
+    const uploaded = {};
+    for (const img of novelImages || []) {
+      const idx = Number(img && img.index);
+      if (!(idx >= 0) || idx >= scenario.length) continue;
+      const url = await this.saveImage(img, 'novel_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 7));
+      if (!url) continue;
+      scenario[idx].bg = url;
+      scenario[idx].own = true;
+      uploaded[idx] = true;
+    }
+    scenario.forEach((sc, i) => {
+      if (!sc) return;
+      if (sc.copyOf !== undefined) {
+        const src = scenario[Number(sc.copyOf)];
+        if (src && src.bg) { sc.bg = src.bg; sc.own = src.own === true; }
+        delete sc.copyOf;
+      }
+      if (!uploaded[i] && sc.own !== true) delete sc.own;
+    });
+    s.scenario = scenario;
+    return s;
+  }
+
+  novelOwnIds(settingsJson) {
+    const ids = [];
+    const s = PrLocalUtil.json(settingsJson, null);
+    if (!s || !Array.isArray(s.scenario)) return ids;
+    s.scenario.forEach((sc) => {
+      if (!sc) return;
+      if (sc.own === true && sc.bg) PrLocalUtil.collectIds(sc.bg).forEach((id) => ids.push(id));
+      ['bgm', 'sound', 'sceneSound'].forEach((k) => PrLocalUtil.collectIds(sc[k]).forEach((id) => ids.push(id)));
+      (Array.isArray(sc.lines) ? sc.lines : []).forEach((l) => { if (l) ['voice', 'sound'].forEach((k) => PrLocalUtil.collectIds(l[k]).forEach((id) => ids.push(id))); });
+    });
+    return ids;
+  }
+
+  // ----- POSTS -----
+  postType(t) {
+    return ['prompt', 'request', 'fix', 'video', 'novel', 'model'].indexOf(t) !== -1 ? t : 'image';
+  }
+
+  async newPost(body) {
+    const type = this.postType(body.type);
+    let imageUrl = '', referenceImages = [], requestId = '', variants = [], modelFile = '';
+    const attachmentInput = this.normalizeAttachments(body.attachments, []);
+    if (type === 'model') {
+      const mf = this.takeUpload(body.modelUploadId);
+      if (!mf) return { success: false, error: 'モデルファイルのアップロードが完了していません。もう一度投稿してください' };
+      modelFile = JSON.stringify(mf);
+    }
+    if (type === 'image' || type === 'fix' || type === 'video') {
+      imageUrl = await this.saveImage(body, 'upload_' + Date.now());
+      if ((type === 'image' || type === 'fix') && body.variants && body.variants.length) variants = await this.saveVariants(body.variants);
+    }
+    if (type === 'image') requestId = body.requestId || '';
+    if (type === 'request') referenceImages = await this.saveRefs(body.referenceImages);
+    const id = PrLocalUtil.uuid();
+    const shareId = PrLocalUtil.shareId();
+    const settings = type === 'novel' ? await this.novelSettings(body.settings || {}, body.novelImages) : (body.settings || {});
+    const attachments = await this.saveAttachments(attachmentInput.add);
+    this.sheets.append(PR_LOCAL.sheets.posts, [
+      id, new Date().toISOString(), imageUrl,
+      body.title || '', body.author || '', body.prompt || '', body.negativePrompt || '',
+      JSON.stringify(settings), (body.tags || []).join(','), body.memo || '',
+      shareId, 0, 0,
+      type, body.basePromptId || '', body.parentId || '',
+      JSON.stringify(referenceImages), requestId,
+      type === 'fix' ? (body.fixContent || '') : '', type === 'image' ? (body.fixRequestId || '') : '', 0,
+      String(body.editPassword || '').trim(), JSON.stringify(variants), body.refId || '',
+      String(body.category || '').trim(), type === 'video' ? (body.videoSourceId || '') : '', '',
+      modelFile, (type === 'image' || type === 'video') ? PrLocalUtil.idList(body.modelIds).join(',') : '',
+      JSON.stringify(attachments)
+    ]);
+    return { success: true, id: id, shareId: shareId, imageUrl: imageUrl, type: type, referenceImages: referenceImages };
+  }
+
+  async updatePost(body) {
+    const row = this.sheets.findRow(PR_LOCAL.sheets.posts, body.id);
+    if (!row) return { success: false, error: PR_LOCAL.messages.notFound + body.id };
+    while (row.length < PR_LOCAL.columns.posts.length) row.push('');
+    const type = row[13] || 'image';
+    const currentAttachments = this.attachments(row[29]);
+    const attachmentInput = body.attachments !== undefined ? this.normalizeAttachments(body.attachments, currentAttachments) : null;
+    if (type === 'model' && body.modelUploadId) {
+      const mf = this.takeUpload(body.modelUploadId);
+      if (!mf) return { success: false, error: 'モデルファイルのアップロードが完了していません。もう一度保存してください' };
+      await this.trashUrls([row[27]]);
+      row[27] = JSON.stringify(mf);
+    }
+    if (body.imageBase64 || body.imageUploadId) {
+      const newUrl = await this.saveImage(body, 'upload_' + Date.now());
+      await this.trashUrls([row[2]]);
+      row[2] = newUrl;
+    } else if (body.mainImageUrl) {
+      row[2] = String(body.mainImageUrl);
+    }
+    row[3] = body.title || ''; row[4] = body.author || ''; row[5] = body.prompt || ''; row[6] = body.negativePrompt || '';
+    row[7] = JSON.stringify(type === 'novel' ? await this.novelSettings(body.settings || {}, body.novelImages) : (body.settings || {}));
+    row[8] = (body.tags || []).join(','); row[9] = body.memo || '';
+    row[14] = body.basePromptId || ''; row[15] = body.parentId || ''; row[23] = body.refId || ''; row[17] = body.requestId || '';
+    row[18] = body.fixContent || ''; row[19] = body.fixRequestId || ''; row[24] = String(body.category || '').trim();
+    if (type === 'video') row[25] = body.videoSourceId || '';
+    if (body.modelIds !== undefined && (type === 'image' || type === 'video')) row[28] = PrLocalUtil.idList(body.modelIds).join(',');
+    if (body.variants !== undefined && type !== 'prompt' && type !== 'request') row[22] = JSON.stringify(await this.saveVariants(body.variants || []));
+    if (type === 'request') {
+      const current = this.list(row[16]);
+      const keep = Array.isArray(body.keepReferenceImages) ? body.keepReferenceImages : current;
+      await this.trashUrls(current.filter((u) => keep.indexOf(u) === -1));
+      row[16] = JSON.stringify(keep.concat(await this.saveRefs(body.newReferenceImages)));
+    }
+    if (attachmentInput) {
+      const keptUrls = attachmentInput.keep.map((a) => a.url);
+      await this.trashUrls(currentAttachments.filter((a) => keptUrls.indexOf(a.url) === -1).map((a) => a.url));
+      row[29] = JSON.stringify(attachmentInput.keep.concat(await this.saveAttachments(attachmentInput.add)));
+    }
+    return { success: true, id: body.id };
+  }
+
+  async deletePost(body) {
+    const id = String(body.id);
+    const row = this.sheets.findRow(PR_LOCAL.sheets.posts, id);
+    if (!row) return { success: false, error: PR_LOCAL.messages.notFound + body.id };
+    await this.trashUrls(this.list(row[16]));
+    const own = [];
+    [row[2], row[22], row[27], row[29]].forEach((v) => PrLocalUtil.collectIds(v).forEach((x) => own.push(x)));
+    this.novelOwnIds(row[7]).forEach((x) => own.push(x));
+    for (const fid of [...new Set(own)]) await this.folder.trash(fid);
+    this.sheets.removeWhere(PR_LOCAL.sheets.posts, (r) => String(r[0]) === id && r[0] !== '');
+    const without = (raw) => PrLocalUtil.idList(raw).filter((x) => x !== id).join(',');
+    this.sheets.data(PR_LOCAL.sheets.posts).forEach((r) => {
+      [15, 23, 25, 17].forEach((c) => { if (String(r[c]) === id) r[c] = ''; });
+      [14, 19, 28].forEach((c) => { if (PrLocalUtil.idList(r[c]).indexOf(id) !== -1) r[c] = without(r[c]); });
+    });
+    this.sheets.removeWhere(PR_LOCAL.sheets.comments, (r) => String(r[1]) === id);
+    return { success: true, id: body.id };
+  }
+
+  async setResearch(body) {
+    const row = this.sheets.findRow(PR_LOCAL.sheets.posts, body.id);
+    if (!row) return { success: false, error: '投稿が見つかりません' };
+    const on = body.research === true || String(body.research) === 'true';
+    while (row.length < PR_LOCAL.columns.posts.length) row.push('');
+    row[26] = on ? '1' : '';
+    return { success: true, id: body.id, research: on };
+  }
+
+  async setOptions(body) {
+    const opts = {};
+    Object.keys(PR_LOCAL.defaultOptions).forEach((k) => { opts[k] = body.options && typeof body.options[k] === 'boolean' ? body.options[k] : PR_LOCAL.defaultOptions[k]; });
+    const th = body.options && Number(body.options.dislikeThreshold);
+    opts.dislikeThreshold = th && th > 0 ? Math.floor(th) : PR_LOCAL.dislikeThreshold;
+    this.sheets.setCell(PR_LOCAL.sheets.admin, 1, 1, JSON.stringify(opts));
+    return { success: true, options: opts };
+  }
+
+  bump(id, col, delta) {
+    const row = this.sheets.findRow(PR_LOCAL.sheets.posts, id);
+    if (!row) throw new Error(PR_LOCAL.messages.notFound + id);
+    const n = Math.max(0, (Number(row[col]) || 0) + delta);
+    row[col] = n;
+    return n;
+  }
+
+  async download(body) { return { success: true, downloadCount: this.bump(body.id, 11, 1) }; }
+
+  async like(body) {
+    const delta = Number(body.delta) === -1 ? -1 : 1;
+    if (PR_LOCAL.modelVoteIdRe.test(String(body.id || ''))) return this.modelVote(body, 'likeCount', 1, delta);
+    return { success: true, likeCount: this.bump(body.id, 12, delta) };
+  }
+
+  async dislike(body) {
+    const delta = Number(body.delta) === -1 ? -1 : 1;
+    if (PR_LOCAL.modelVoteIdRe.test(String(body.id || ''))) return this.modelVote(body, 'dislikeCount', 2, delta);
+    return { success: true, dislikeCount: this.bump(body.id, 20, delta) };
+  }
+
+  modelVote(body, field, col, delta) {
+    let row = this.sheets.findRow(PR_LOCAL.sheets.modelVotes, body.id);
+    const n = Math.max(0, (row ? Number(row[col]) || 0 : 0) + delta);
+    if (!row) {
+      if (n === 0) return { success: true, [field]: 0 };
+      row = this.sheets.append(PR_LOCAL.sheets.modelVotes, [String(body.id), 0, 0]);
+    }
+    row[col] = n;
+    return { success: true, [field]: n };
+  }
+
+  async modelInfoSave(body) {
+    const hash = String(body.hash || '').toLowerCase();
+    if (!PR_LOCAL.modelHashRe.test(hash)) return { success: false, error: 'ハッシュが不正です' };
+    const i = body.info || {};
+    const modelId = Math.floor(Number(i.modelId)), versionId = Math.floor(Number(i.versionId));
+    if (!(modelId > 0) || !(versionId > 0)) return { success: false, error: 'モデルの番号が不正です' };
+    const text = (v, max) => { const t = String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, max); return /^[=+\-@]/.test(t) ? "'" + t : t; };
+    const values = [hash, 'civitai', modelId, versionId, text(i.modelName, 200), text(i.versionName, 200), text(i.type, 50), text(i.baseModel, 100), text(i.trainedWords, 1000), new Date().toISOString(), 'https://civitai.com/models/' + modelId + '?modelVersionId=' + versionId];
+    const row = this.sheets.findRow(PR_LOCAL.sheets.modelInfo, hash);
+    if (row) values.forEach((v, k) => { row[k] = v; });
+    else this.sheets.append(PR_LOCAL.sheets.modelInfo, values);
+    return { success: true, hash: hash, info: this.modelInfo()[hash] || null };
+  }
+
+  // ----- ADMIN SHEET -----
+  async setLoginPassword(body) {
+    const np = String(body.newPassword || '').trim();
+    if (!np) return { success: false, error: 'パスワードが空です' };
+    this.sheets.setCell(PR_LOCAL.sheets.admin, 2, 4, np);
+    return { success: true };
+  }
+
+  async contact(body) {
+    const msg = String(body.message || '').trim();
+    if (!msg) return { success: false, error: 'メッセージが空です' };
+    if (msg.length > PR_LOCAL.textMax) return { success: false, error: 'メッセージが長すぎます(' + PR_LOCAL.textMax + '文字まで)' };
+    const name = String(body.name || '').trim().slice(0, 100) || '(匿名)';
+    const rows = this.sheets.rows(PR_LOCAL.sheets.admin);
+    this.sheets.setCell(PR_LOCAL.sheets.admin, Math.max(rows.length, 4), 0, '[' + PrLocalUtil.stamp(new Date()) + '] ' + name + ': ' + msg);
+    return { success: true };
+  }
+
+  async getContacts() {
+    const rows = this.sheets.rows(PR_LOCAL.sheets.admin);
+    const contacts = [];
+    let unread = 0;
+    for (let r = 4; r < rows.length; r++) {
+      const text = String(rows[r][0] || '').trim();
+      if (!text) continue;
+      const read = !!String(rows[r][1] || '').trim();
+      if (!read) unread++;
+      contacts.push({ row: r + 1, text: text, read: read });
+    }
+    return { success: true, contacts: contacts, unread: unread };
+  }
+
+  async markContactRead(body) {
+    const row = Number(body.row);
+    if (!row || row < 5) return { success: false, error: '行が不正です' };
+    const read = body.read === false ? '' : '1';
+    this.sheets.setCell(PR_LOCAL.sheets.admin, row - 1, 1, read);
+    return { success: true, row: row, read: !!read };
+  }
+
+  // ----- COMMENTS -----
+  async comment(body) {
+    const text = String(body.body || '').trim();
+    if (!body.postId) return { success: false, error: '投稿IDがありません' };
+    if (!text) return { success: false, error: 'コメントが空です' };
+    if (text.length > PR_LOCAL.textMax) return { success: false, error: 'コメントが長すぎます(' + PR_LOCAL.textMax + '文字まで)' };
+    const c = { id: PrLocalUtil.uuid(), postId: String(body.postId), timestamp: new Date().toISOString(), name: String(body.name || '').trim().slice(0, 100), body: text };
+    this.sheets.append(PR_LOCAL.sheets.comments, [c.id, c.postId, c.timestamp, c.name, c.body]);
+    return { success: true, comment: c };
+  }
+
+  async deleteComment(body) {
+    const removed = this.sheets.removeWhere(PR_LOCAL.sheets.comments, (r) => String(r[0]) === String(body.id) && r[0] !== '');
+    return removed.length ? { success: true, id: body.id } : { success: false, error: 'コメントが見つかりません' };
+  }
+
+  // ----- BOARD -----
+  async boardPost(body) {
+    const text = String(body.body || '').trim();
+    const parentId = String(body.parentId || '').trim();
+    const title = parentId ? '' : String(body.title || '').trim();
+    const hasImages = Array.isArray(body.images) && body.images.length > 0;
+    const hasFiles = Array.isArray(body.attachments) && body.attachments.length > 0;
+    if (!text && !hasImages && !hasFiles && (parentId || !title)) return { success: false, error: '内容が空です' };
+    if (text.length > PR_LOCAL.textMax || title.length > 200) return { success: false, error: '本文またはタイトルが長すぎます' };
+    if (hasImages && body.images.length > PR_LOCAL.boardMaxImages) return { success: false, error: '画像は' + PR_LOCAL.boardMaxImages + '枚までです' };
+    const attachmentInput = this.normalizeAttachments(body.attachments, []);
+    const images = await this.saveRefs(body.images);
+    const attachments = await this.saveAttachments(attachmentInput.add);
+    const m = { id: PrLocalUtil.uuid(), timestamp: new Date().toISOString(), name: String(body.name || '').trim().slice(0, 100), body: text, goodCount: 0, badCount: 0, images: images, parentId: parentId, title: title, attachments: attachments };
+    this.sheets.append(PR_LOCAL.sheets.board, [m.id, m.timestamp, m.name, text, 0, 0, JSON.stringify(images), parentId, title, JSON.stringify(attachments)]);
+    return { success: true, message: m };
+  }
+
+  async boardVote(body) {
+    const clamp = (v) => { v = Number(v) || 0; return v > 0 ? 1 : (v < 0 ? -1 : 0); };
+    const row = this.sheets.findRow(PR_LOCAL.sheets.board, body.id);
+    if (!row) return { success: false, error: 'メッセージが見つかりません' };
+    row[4] = Math.max(0, (Number(row[4]) || 0) + clamp(body.goodDelta));
+    row[5] = Math.max(0, (Number(row[5]) || 0) + clamp(body.badDelta));
+    return { success: true, goodCount: row[4], badCount: row[5] };
+  }
+
+  async editBoard(body) {
+    const row = this.sheets.findRow(PR_LOCAL.sheets.board, body.id);
+    if (!row) return { success: false, error: 'メッセージが見つかりません' };
+    while (row.length < PR_LOCAL.columns.board.length) row.push('');
+    const text = String(body.body || '').trim();
+    const isReply = String(row[7] || '') !== '';
+    const name = String(body.name || '').trim();
+    const title = isReply ? '' : String(body.title || '').trim();
+    const currentFiles = this.attachments(row[9]);
+    const attachmentInput = body.attachments !== undefined ? this.normalizeAttachments(body.attachments, currentFiles) : null;
+    const current = this.list(row[6]);
+    let images = current;
+    if (body.keepImages !== undefined || body.newImages !== undefined) {
+      const keep = Array.isArray(body.keepImages) ? body.keepImages : current;
+      await this.trashUrls(current.filter((u) => keep.indexOf(u) === -1));
+      images = keep.concat(await this.saveRefs(body.newImages));
+    }
+    let attachments = currentFiles;
+    if (attachmentInput) {
+      await this.trashUrls(currentFiles.filter((c) => attachmentInput.keep.indexOf(c) === -1).map((c) => c.url));
+      attachments = attachmentInput.keep.concat(await this.saveAttachments(attachmentInput.add));
+    }
+    if (!text && !(images.length || attachments.length) && (isReply || !title)) return { success: false, error: '内容が空です' };
+    row[9] = JSON.stringify(attachments); row[2] = name; row[3] = text; row[6] = JSON.stringify(images); row[8] = title;
+    return { success: true, id: body.id, name: name, body: text, title: title, images: images, attachments: attachments };
+  }
+
+  async deleteBoard(body) {
+    const id = String(body.id);
+    if (!this.sheets.findRow(PR_LOCAL.sheets.board, id)) return { success: false, error: 'メッセージが見つかりません' };
+    const removed = this.sheets.removeWhere(PR_LOCAL.sheets.board, (r) => (String(r[0]) === id && r[0] !== '') || String(r[7] || '') === id);
+    for (const r of removed) {
+      await this.trashUrls(this.list(r[6]));
+      await this.trashUrls(this.attachments(r[9]).map((a) => a.url));
+    }
+    return { success: true, id: body.id };
+  }
+
+  // ----- ANNOUNCE -----
+  async announcePost(body) {
+    const title = String(body.title || '').trim();
+    const text = String(body.body || '').trim();
+    if (!title) return { success: false, error: 'タイトルが空です' };
+    const images = await this.saveRefs(body.images);
+    const a = { id: PrLocalUtil.uuid(), timestamp: new Date().toISOString(), title: title, body: text, images: images };
+    this.sheets.append(PR_LOCAL.sheets.announce, [a.id, a.timestamp, title, text, JSON.stringify(images)]);
+    return { success: true, announcement: a };
+  }
+
+  async editAnnounce(body) {
+    const title = String(body.title || '').trim();
+    if (!title) return { success: false, error: 'タイトルが空です' };
+    const row = this.sheets.findRow(PR_LOCAL.sheets.announce, body.id);
+    if (!row) return { success: false, error: 'お知らせが見つかりません' };
+    row[2] = title; row[3] = String(body.body || '').trim();
+    return { success: true, id: body.id, title: title, body: row[3] };
+  }
+
+  async deleteAnnounce(body) {
+    const removed = this.sheets.removeWhere(PR_LOCAL.sheets.announce, (r) => String(r[0]) === String(body.id) && r[0] !== '');
+    if (!removed.length) return { success: false, error: 'お知らせが見つかりません' };
+    await this.trashUrls(this.list(removed[0][4]));
+    return { success: true, id: body.id };
+  }
+
+  // ----- DICTIONARY (same tokens as Code.gs syncDictionary) -----
+  dictClean(raw) {
+    let t = String(raw).replace(/[\r\n]+/g, ' ');
+    t = t.replace(/^\s*-?\d+(?:\.\d+)?\s*::/, '');
+    t = t.replace(/::\s*$/, '');
+    t = t.replace(/\\([()\[\]])/g, '$1');
+    t = t.replace(/[(){}\[\]]/g, ' ');
+    t = t.replace(/:\s*-?\d+(?:\.\d+)?/g, ' ');
+    return t.replace(/\s+/g, ' ').trim();
+  }
+
+  dictKey(token) {
+    return String(token).toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  untranslated() {
+    const rows = this.sheets.data(PR_LOCAL.sheets.dict);
+    const known = {};
+    const fill = [];
+    rows.forEach((r) => {
+      const en = String(r[0] || '').trim();
+      if (!en) return;
+      known[this.dictKey(en)] = true;
+      if (!String(r[1] || '').trim()) fill.push(en);
+    });
+    const add = [];
+    const seen = {};
+    const collect = (text) => {
+      String(text || '').split(/[,\n]/).map((x) => this.dictClean(x)).filter(Boolean).forEach((tok) => {
+        const key = this.dictKey(tok);
+        if (!key || known[key] || seen[key]) return;
+        seen[key] = true;
+        add.push(key);
+      });
+    };
+    this.postRows().forEach((r) => {
+      if (r[13] === 'model') return;
+      collect(r[5]);
+      collect(r[6]);
+      const st = PrLocalUtil.json(r[7] || '{}', null);
+      if (st) { collect(st.characterPrompt); collect(st.characterNegative); }
+      const vs = PrLocalUtil.json(r[22] || '[]', null);
+      if (Array.isArray(vs)) vs.forEach((v) => {
+        if (!v) return;
+        collect(v.prompt);
+        collect(v.negativePrompt);
+        if (v.settings) { collect(v.settings.characterPrompt); collect(v.settings.characterNegative); }
+      });
+    });
+    return fill.concat(add.filter((k) => fill.indexOf(k) === -1));
+  }
+
+  async recordTranslations(pairs) {
+    const rows = this.sheets.rows(PR_LOCAL.sheets.dict);
+    const byKey = {};
+    for (let i = 1; i < rows.length; i++) if (String(rows[i][0] || '').trim()) byKey[String(rows[i][0]).trim()] = rows[i];
+    let n = 0;
+    pairs.forEach((p) => {
+      const ja = String(p.ja || '').trim();
+      if (!ja) return;
+      const row = byKey[p.en];
+      if (row) { if (!String(row[1] || '').trim()) { row[1] = ja; n++; } return; }
+      byKey[p.en] = this.sheets.append(PR_LOCAL.sheets.dict, [p.en, ja, '', '']);
+      n++;
+    });
+    if (n) await this.sheets.save();
+    return n;
+  }
+
+  // ----- LINKS -----
+  linkFields(body) {
+    return { title: String(body.title || '').trim(), description: String(body.description || '').trim(), url: String(body.url || '').trim(), genre: String(body.genre || '').trim() };
+  }
+
+  async linkAdd(body) {
+    const f = this.linkFields(body);
+    if (!f.title) return { success: false, error: 'タイトルが空です' };
+    if (!f.url) return { success: false, error: 'URLが空です' };
+    const link = Object.assign({ id: PrLocalUtil.uuid(), timestamp: new Date().toISOString() }, f);
+    this.sheets.append(PR_LOCAL.sheets.links, [link.id, link.timestamp, f.title, f.description, f.url, f.genre]);
+    return { success: true, link: link };
+  }
+
+  async linkUpdate(body) {
+    const f = this.linkFields(body);
+    if (!f.title) return { success: false, error: 'タイトルが空です' };
+    if (!f.url) return { success: false, error: 'URLが空です' };
+    const row = this.sheets.findRow(PR_LOCAL.sheets.links, body.id);
+    if (!row) return { success: false, error: 'リンクが見つかりません' };
+    row[2] = f.title; row[3] = f.description; row[4] = f.url; row[5] = f.genre;
+    return { success: true, link: Object.assign({ id: row[0], timestamp: PrLocalUtil.iso(row[1]) }, f) };
+  }
+
+  async linkDelete(body) {
+    const removed = this.sheets.removeWhere(PR_LOCAL.sheets.links, (r) => String(r[0]) === String(body.id) && r[0] !== '');
+    return removed.length ? { success: true, id: body.id } : { success: false, error: 'リンクが見つかりません' };
+  }
+
+  async linkReorder(body) {
+    if (!Array.isArray(body.ids)) return { success: false, error: '並び順が不正です' };
+    const sh = this.sheets.find(PR_LOCAL.sheets.links);
+    const rows = sh.rows.slice(1).filter((r) => r[0]);
+    const byId = {};
+    rows.forEach((r) => { byId[String(r[0])] = r; });
+    const used = {}, ordered = [];
+    body.ids.forEach((id) => { const k = String(id); if (byId[k] && !used[k]) { used[k] = true; ordered.push(byId[k]); } });
+    rows.forEach((r) => { if (!used[String(r[0])]) ordered.push(r); });
+    sh.rows = [sh.rows[0]].concat(ordered);
+    return { success: true, count: ordered.length };
+  }
+}
+
+// ===== LOCAL MODE: MEDIA (DRIVE URL -> FILE ON THIS PC) =====
+class PrLocalMedia {
+  constructor() {
+    this.folder = null;
+    this.installed = false;
+    this.posters = new Map();
+  }
+
+  videoId(url) {
+    const id = PrLocalUtil.idOf(url);
+    return id && this.folder && this.folder.isVideo(id) ? id : '';
+  }
+
+  poster(id) {
+    if (!this.posters.has(id)) this.posters.set(id, this.makePoster(this.folder.url(id)));
+    return this.posters.get(id);
+  }
+
+  makePoster(src) {
+    const P = PR_LOCAL.poster;
+    return new Promise((resolve) => {
+      const v = document.createElement('video');
+      const timer = setTimeout(() => resolve(''), P.timeoutMs);
+      const done = (out) => { clearTimeout(timer); v.removeAttribute('src'); v.load(); resolve(out); };
+      v.muted = true;
+      v.preload = 'auto';
+      v.addEventListener('loadedmetadata', () => { v.currentTime = Math.min(P.at, (v.duration || 1) / 2); });
+      v.addEventListener('seeked', () => {
+        try {
+          const w = Math.min(P.width, v.videoWidth || P.width);
+          const h = Math.round(w * (v.videoHeight || 1) / (v.videoWidth || 1));
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(v, 0, 0, w, h);
+          done(c.toDataURL('image/jpeg', P.quality));
+        } catch (e) {
+          done('');
+        }
+      });
+      v.addEventListener('error', () => done(''));
+      v.src = src;
+    });
+  }
+
+  imageSrc(url, img) {
+    const id = this.videoId(url);
+    if (!id) return this.media(url);
+    this.poster(id).then((out) => { if (out && img && img.dataset.prPoster === id) this.setRaw(img, out); });
+    if (img) img.dataset.prPoster = id;
+    return PR_LOCAL.placeholder;
+  }
+
+  fillPosters(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('img[data-pr-poster]').forEach((img) => {
+      const id = img.dataset.prPoster;
+      this.poster(id).then((out) => { if (out && img.dataset.prPoster === id) this.setRaw(img, out); });
+    });
+  }
+
+  isDrive(url) {
+    PR_LOCAL.mediaUrlRe.lastIndex = 0;
+    return typeof url === 'string' && PR_LOCAL.mediaUrlRe.test(url);
+  }
+
+  known(url) {
+    const id = PrLocalUtil.idOf(url);
+    return id && this.folder ? this.folder.url(id) : '';
+  }
+
+  media(url) {
+    if (!this.isDrive(url)) return this.blocked(url) ? PR_LOCAL.placeholder : url;
+    return this.known(url) || PR_LOCAL.placeholder;
+  }
+
+  link(url) {
+    if (!this.isDrive(url)) return url;
+    return this.known(url) || url;
+  }
+
+  blocked(url) {
+    return typeof url === 'string' && PR_LOCAL.blockedRe.test(url);
+  }
+
+  html(text) {
+    if (typeof text !== 'string' || text.indexOf('google') === -1) return text;
+    return text.replace(PR_LOCAL.mediaAttrRe, (m, attr, q, url, offset) => {
+      const raw = url.replace(/&amp;/g, '&');
+      const vid = attr === 'src' ? this.videoId(raw) : '';
+      if (vid && /^<img\b/i.test(text.slice(text.lastIndexOf('<', offset), offset))) return 'data-pr-poster="' + vid + '" src=' + q + PR_LOCAL.placeholder + q;
+      const out = attr === 'href' ? this.link(raw) : this.media(raw);
+      return out === raw ? m : attr + '=' + q + out + q;
+    });
+  }
+
+  setRaw(img, url) {
+    this.rawImgSrc.call(img, url);
+  }
+
+  patchSetter(proto, prop, map) {
+    const d = Object.getOwnPropertyDescriptor(proto, prop);
+    if (!d || !d.set) return;
+    Object.defineProperty(proto, prop, {
+      configurable: true, enumerable: d.enumerable,
+      get: d.get,
+      set: function (v) { d.set.call(this, map(v, this)); }
+    });
+  }
+
+  install() {
+    if (this.installed) return;
+    this.installed = true;
+    const self = this;
+    const media = (v) => self.media(v);
+    const link = (v) => self.link(v);
+    this.rawImgSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src').set;
+    this.patchSetter(HTMLImageElement.prototype, 'src', (v, el) => self.imageSrc(v, el));
+    [HTMLMediaElement, HTMLSourceElement, HTMLIFrameElement, HTMLEmbedElement].forEach((C) => this.patchSetter(C.prototype, 'src', media));
+    this.patchSetter(HTMLVideoElement.prototype, 'poster', media);
+    this.patchSetter(HTMLScriptElement.prototype, 'src', (v) => (self.blocked(v) ? 'data:text/javascript,' : v));
+    this.patchSetter(HTMLAnchorElement.prototype, 'href', link);
+    ['innerHTML', 'outerHTML'].forEach((p) => {
+      const d = Object.getOwnPropertyDescriptor(Element.prototype, p);
+      Object.defineProperty(Element.prototype, p, {
+        configurable: true, enumerable: d.enumerable, get: d.get,
+        set: function (v) {
+          const parent = this.parentNode;
+          const out = self.html(v);
+          d.set.call(this, out);
+          if (out !== v) self.fillPosters(p === 'innerHTML' ? this : parent);
+        }
+      });
+    });
+    const setAttribute = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      const n = String(name).toLowerCase();
+      let v = value;
+      if (n === 'src' && this instanceof HTMLImageElement) v = self.imageSrc(value, this);
+      else if (n === 'src' || n === 'poster') v = this instanceof HTMLScriptElement ? (self.blocked(value) ? 'data:text/javascript,' : value) : self.media(value);
+      else if (n === 'href') v = self.link(value);
+      return setAttribute.call(this, name, v);
+    };
+    const insertAdjacentHTML = Element.prototype.insertAdjacentHTML;
+    Element.prototype.insertAdjacentHTML = function (pos, text) {
+      const out = self.html(text);
+      const r = insertAdjacentHTML.call(this, pos, out);
+      if (out !== text) self.fillPosters(this.parentNode || this);
+      return r;
+    };
+    const open = window.open;
+    window.open = function (url) {
+      const args = Array.prototype.slice.call(arguments);
+      if (self.blocked(url)) return null;
+      if (typeof url === 'string') args[0] = self.link(url);
+      return open.apply(window, args);
+    };
+    const fetchOrig = window.fetch;
+    this.rawFetch = fetchOrig.bind(window);
+    window.fetch = function (input, init) {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (self.blocked(url)) return Promise.reject(new Error(PR_LOCAL.messages.blocked));
+      if (self.isDrive(url)) {
+        const local = self.known(url);
+        if (!local) return Promise.reject(new Error(PR_LOCAL.messages.blocked));
+        return fetchOrig.call(window, local, init);
+      }
+      return fetchOrig.call(window, input, init);
+    };
+    if (navigator.sendBeacon) {
+      const beacon = navigator.sendBeacon.bind(navigator);
+      navigator.sendBeacon = function (url, data) { return self.blocked(url) || self.isDrive(url) ? false : beacon(url, data); };
+    }
+  }
+}
+
+// ===== LOCAL MODE: SCREENS (SWITCH, FOLDER PICKER, START GATE) =====
+class PrLocalView {
+  constructor(app) {
+    this.app = app;
+    this.L = PR_LOCAL.labels;
+    this.overlay = null;
+    this.headerBtn = null;
+  }
+
+  el(tag, props, children) {
+    const e = document.createElement(tag);
+    Object.keys(props || {}).forEach((k) => {
+      if (k === 'class') e.className = props[k];
+      else if (k === 'text') e.textContent = props[k];
+      else if (k === 'on') Object.keys(props.on).forEach((ev) => e.addEventListener(ev, props.on[ev]));
+      else e.setAttribute(k, props[k]);
+    });
+    (children || []).forEach((c) => { if (c) e.appendChild(c); });
+    return e;
+  }
+
+  mount() {
+    const bar = document.querySelector('.header-admin-btns');
+    if (bar && !this.headerBtn) {
+      this.headerBtn = this.el('button', { class: 'admin-btn', type: 'button', id: 'localModeBtn', title: this.L.buttonTitle, on: { click: () => this.open() } });
+      bar.appendChild(this.headerBtn);
+    }
+    this.paint();
+  }
+
+  paint() {
+    if (!this.headerBtn) return;
+    const on = this.app.on && this.app.folder;
+    this.headerBtn.textContent = on ? PrLocalUtil.fill(this.L.buttonOn, { name: this.app.folder.name }) : this.L.button;
+    this.headerBtn.classList.toggle('on', !!on);
+  }
+
+  status() {
+    if (!(this.app.on && this.app.folder)) return this.L.statusOff;
+    return PrLocalUtil.fill(this.L.statusOn, { name: this.app.folder.name, posts: this.app.backend.postRows().length, files: this.app.folder.files.size });
+  }
+
+  async open() {
+    this.close();
+    const L = this.L;
+    const last = this.app.on ? null : await this.app.lastHandle();
+    const steps = this.el('ol', { class: 'local-steps' }, L.steps.map((s) => this.el('li', { text: s })));
+    const msg = this.el('div', { class: 'admin-modal-status', id: 'localModeStatus' });
+    const buttons = [
+      last ? this.el('button', { class: 'btn-submit', type: 'button', id: 'localLastBtn', title: L.lastTitle, text: PrLocalUtil.fill(L.last, { name: last.name }), on: { click: () => this.app.adopt(last, msg) } }) : null,
+      this.el('button', { class: last ? 'btn-ghost' : 'btn-submit', type: 'button', id: 'localChooseBtn', text: this.app.on ? L.change : L.choose, on: { click: () => this.app.choose(msg) } }),
+      this.app.on ? this.el('button', { class: 'btn-ghost', type: 'button', id: 'localBackBtn', text: L.back, on: { click: () => this.app.disable() } }) : null
+    ];
+    const modal = this.el('div', { class: 'modal modal-narrow' }, [
+      this.el('button', { class: 'modal-close', type: 'button', text: '✕ ' + L.close, on: { click: () => this.close() } }),
+      this.el('h3', { class: 'modal-title', text: L.title }),
+      this.el('p', { class: 'local-lead', text: L.lead }),
+      steps,
+      this.el('p', { class: 'local-note', text: L.note }),
+      this.el('p', { class: 'local-state', id: 'localModeState', text: this.status() }),
+      msg,
+      this.el('div', { class: 'submit-row local-buttons' }, buttons),
+      this.app.on ? this.settingsBlock() : null
+    ]);
+    this.overlay = this.el('div', { class: 'modal-overlay open local-overlay', id: 'localModeOverlay' }, [modal]);
+    this.overlay.addEventListener('click', (e) => { if (e.target === this.overlay) this.close(); });
+    document.body.appendChild(this.overlay);
+  }
+
+  settingsBlock() {
+    const L = this.L, S = this.app.settings, T = this.app.translator;
+    const civ = this.el('input', { type: 'checkbox', id: 'localCivitaiToggle' });
+    civ.checked = !!S.get('civitai');
+    civ.addEventListener('change', () => S.set('civitai', civ.checked));
+    const xl = this.el('input', { type: 'checkbox', id: 'localXlsxToggle' });
+    xl.checked = !!S.get('xlsx');
+    const xlState = this.el('div', { class: 'local-note', id: 'localXlsxState', text: this.app.xlsx ? this.app.xlsx.lastState : '' });
+    if (this.app.xlsx) this.app.xlsx.onState = (t) => { xlState.textContent = t; };
+    xl.addEventListener('change', () => { S.set('xlsx', xl.checked); if (xl.checked && this.app.xlsx) this.app.xlsx.write(); });
+    const engine = this.el('select', { id: 'localTranslateEngine' }, PR_LOCAL.translate.engines.map((e) => this.el('option', { value: e[0], text: e[1] })));
+    engine.value = S.get('translate');
+    const url = this.el('input', { type: 'text', id: 'localLlmUrl', autocomplete: 'off', 'data-pm-skip': '' });
+    url.value = S.get('llmUrl');
+    url.addEventListener('change', () => S.set('llmUrl', url.value.trim()));
+    const model = this.el('input', { type: 'text', id: 'localLlmModel', autocomplete: 'off', 'data-pm-skip': '' });
+    model.value = S.get('llmModel');
+    model.addEventListener('change', () => S.set('llmModel', model.value.trim()));
+    const llmBox = this.el('div', { class: 'local-llm' }, [
+      this.el('label', { class: 'field-label', text: L.llmUrl }), url,
+      this.el('label', { class: 'field-label', text: L.llmModel }), model
+    ]);
+    const state = this.el('div', { class: 'local-note', id: 'localTranslateState' });
+    const run = this.el('button', { class: 'btn-ghost', type: 'button', id: 'localTranslateBtn', text: L.translateNow });
+    const paint = () => {
+      llmBox.hidden = engine.value !== 'llm';
+      run.disabled = engine.value === 'off';
+      state.textContent = PrLocalUtil.fill(L.translateState, { n: T.pending().length });
+    };
+    engine.addEventListener('change', () => { S.set('translate', engine.value); paint(); });
+    run.addEventListener('click', async () => {
+      run.disabled = true;
+      T.onProgress = (done, total) => { state.textContent = PrLocalUtil.fill(L.translateBusy, { done: done, total: total }); };
+      try {
+        const n = await T.run(true);
+        state.textContent = n ? PrLocalUtil.fill(L.translateDone, { n: n }) : L.translateNone;
+      } catch (e) {
+        state.textContent = e.message || String(e);
+      } finally {
+        T.onProgress = null;
+        run.disabled = engine.value === 'off';
+      }
+    });
+    paint();
+    return this.el('div', { class: 'local-settings', id: 'localSettings' }, [
+      this.el('div', { class: 'local-state', text: L.settingsTitle }),
+      this.el('label', { class: 'local-check' }, [civ, document.createTextNode(L.civitai)]),
+      this.el('label', { class: 'local-check' }, [xl, document.createTextNode(L.xlsx)]), xlState,
+      this.el('label', { class: 'field-label', text: L.translate }), engine, llmBox,
+      this.el('div', { class: 'local-buttons' }, [run]), state
+    ]);
+  }
+
+  close() {
+    if (this.overlay) this.overlay.remove();
+    this.overlay = null;
+  }
+
+  gate(name) {
+    const L = this.L;
+    const gate = document.getElementById('loginGate');
+    gate.classList.remove('hidden');
+    document.getElementById('loginChecking').style.display = 'none';
+    document.getElementById('loginCard').style.display = 'none';
+    let card = document.getElementById('localGateCard');
+    if (card) card.remove();
+    return new Promise((resolve) => {
+      const msg = this.el('div', { class: 'login-error', id: 'localGateError' });
+      card = this.el('div', { class: 'login-card', id: 'localGateCard' }, [
+        this.el('div', { class: 'login-brand', text: 'Prompt Reel' }),
+        this.el('div', { class: 'login-sub', text: L.gateTitle }),
+        this.el('div', { class: 'login-message', text: name ? PrLocalUtil.fill(L.gateText, { name: name }) : L.lead }),
+        name ? this.el('button', { class: 'btn-submit login-submit', type: 'button', id: 'localGateOpenBtn', text: L.gateOpen, on: { click: () => this.app.reopen(msg, resolve) } }) : null,
+        this.el('button', { class: name ? 'btn-ghost' : 'btn-submit login-submit', type: 'button', id: 'localGateChooseBtn', text: L.gateChoose, on: { click: () => this.app.choose(msg, resolve) } }),
+        this.el('button', { class: 'btn-ghost', type: 'button', id: 'localGateBackBtn', text: L.gateBack, on: { click: () => this.app.disable() } }),
+        msg
+      ]);
+      gate.appendChild(card);
+    });
+  }
+
+  closeGate() {
+    const card = document.getElementById('localGateCard');
+    if (card) card.remove();
+  }
+
+  css() {
+    const style = document.createElement('style');
+    style.textContent = '.local-steps{ margin:8px 0 8px 20px; padding:0; font-size:13px; line-height:1.7; }' +
+      '.local-lead,.local-note,.local-state{ font-size:13px; line-height:1.7; margin:8px 0; }' +
+      '.local-note{ color:var(--ink-dim); }' +
+      '.local-state{ font-weight:600; }' +
+      '.local-buttons{ display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-start; margin-top:12px; }' +
+      'body:not(.admin-on):not(.opt-localmode) #localModeBtn{ display:none; }' +
+      '#localGateCard .btn-ghost{ margin-top:10px; width:100%; }' +
+      '.local-settings{ margin-top:18px; padding-top:12px; border-top:1px solid var(--line); font-size:13px; }' +
+      '.local-check{ display:flex; gap:8px; align-items:flex-start; margin:8px 0; line-height:1.6; }' +
+      '.local-check input{ margin-top:4px; }' +
+      '.local-settings select, .local-settings input[type=text]{ width:100%; }' +
+      '.local-overlay{ z-index:10000; }';
+    document.head.appendChild(style);
+  }
+}
+
+// ===== LOCAL MODE: SETTINGS (THIS BROWSER ONLY) =====
+class PrLocalSettings {
+  constructor() {
+    this.values = Object.assign({}, PR_LOCAL.defaultSettings, this.read());
+  }
+
+  read() {
+    try { return JSON.parse(localStorage.getItem(PR_LOCAL.settingsKey) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  get(key) { return this.values[key]; }
+
+  set(key, value) {
+    this.values[key] = value;
+    try { localStorage.setItem(PR_LOCAL.settingsKey, JSON.stringify(this.values)); } catch (e) {}
+  }
+}
+
+// ===== LOCAL MODE: TRANSLATION (CHROME BUILT-IN OR LOCAL AI) =====
+class PrLocalTranslator {
+  constructor(app) {
+    this.app = app;
+    this.busy = null;
+    this.timer = null;
+    this.chrome = null;
+    this.onProgress = null;
+  }
+
+  engine() { return this.app.settings.get('translate'); }
+
+  schedule() {
+    clearTimeout(this.timer);
+    if (this.engine() === 'off') return;
+    this.timer = setTimeout(() => { this.run(false).catch((e) => console.error(e)); }, PR_LOCAL.translate.autoDelayMs);
+  }
+
+  pending() {
+    return this.app.backend ? this.app.backend.untranslated() : [];
+  }
+
+  async chromeState() {
+    if (typeof self.Translator === 'undefined') return 'unsupported';
+    try { return await self.Translator.availability(PR_LOCAL.translate.chromeOptions); } catch (e) { return 'unavailable'; }
+  }
+
+  async chromeTranslator(gesture) {
+    if (this.chrome) return this.chrome;
+    const state = await this.chromeState();
+    const M = PR_LOCAL.messages;
+    if (state === 'unsupported') throw new Error(M.chromeUnsupported);
+    if (state === 'unavailable') throw new Error(M.chromeUnavailable);
+    if (state !== 'available' && !gesture) throw new Error(M.chromeNeedsClick);
+    this.chrome = await self.Translator.create(PR_LOCAL.translate.chromeOptions);
+    return this.chrome;
+  }
+
+  async viaChrome(items, gesture) {
+    const t = await this.chromeTranslator(gesture);
+    const out = [];
+    for (const item of items) out.push(String(await t.translate(item) || '').trim());
+    return out;
+  }
+
+  async viaLlm(items) {
+    const base = String(this.app.settings.get('llmUrl') || '').replace(/\/+$/, '');
+    const body = {
+      messages: [{ role: 'system', content: PR_LOCAL.translate.llmSystem }, { role: 'user', content: JSON.stringify({ items: items }) }],
+      temperature: 0, stream: false
+    };
+    const model = String(this.app.settings.get('llmModel') || '').trim();
+    if (model) body.model = model;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PR_LOCAL.translate.llmTimeoutMs);
+    let data;
+    try {
+      const res = await fetch(base + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      data = await res.json();
+    } catch (e) {
+      throw new Error(PR_LOCAL.messages.llmFailed + (e.message || e));
+    } finally {
+      clearTimeout(timer);
+    }
+    const text = String((((data || {}).choices || [])[0] || {}).message ? data.choices[0].message.content : '');
+    const m = text.match(/\{[\s\S]*\}/);
+    const parsed = m ? PrLocalUtil.json(m[0], null) : null;
+    const list = parsed && Array.isArray(parsed.items) ? parsed.items : null;
+    if (!list || list.length !== items.length) throw new Error(PR_LOCAL.messages.llmBadReply);
+    return list.map((x) => String(x == null ? '' : x).trim());
+  }
+
+  run(gesture) {
+    if (this.busy) return this.busy;
+    this.busy = this.work(gesture).finally(() => { this.busy = null; });
+    return this.busy;
+  }
+
+  async work(gesture) {
+    const engine = this.engine();
+    if (engine === 'off' || !this.app.backend) return 0;
+    const all = this.pending();
+    const B = PR_LOCAL.translate.batch;
+    let done = 0, saved = 0;
+    for (let i = 0; i < all.length; i += B) {
+      const items = all.slice(i, i + B);
+      const out = engine === 'chrome' ? await this.viaChrome(items, gesture) : await this.viaLlm(items);
+      saved += await this.app.backend.recordTranslations(items.map((en, k) => ({ en: en, ja: out[k] })));
+      done += items.length;
+      if (this.onProgress) this.onProgress(done, all.length);
+      this.app.refreshDictionary();
+    }
+    return saved;
+  }
+}
+
+// ===== LOCAL MODE: APP (ENTRY POINT USED BY THE MAIN SCRIPT) =====
+class PrLocalApp {
+  constructor() {
+    this.on = this.readFlag();
+    this.folder = null;
+    this.sheets = null;
+    this.backend = null;
+    this.media = new PrLocalMedia();
+    this.settings = new PrLocalSettings();
+    this.translator = new PrLocalTranslator(this);
+    this.view = new PrLocalView(this);
+    if (this.on) this.media.install();
+  }
+
+  readFlag() {
+    try { return localStorage.getItem(PR_LOCAL.storageKey) === '1'; } catch (e) { return false; }
+  }
+
+  writeFlag(on) {
+    try { if (on) localStorage.setItem(PR_LOCAL.storageKey, '1'); else localStorage.removeItem(PR_LOCAL.storageKey); } catch (e) {}
+  }
+
+  supported() {
+    return typeof window.showDirectoryPicker === 'function';
+  }
+
+  ready() {
+    this.view.css();
+    this.view.mount();
+  }
+
+  async start() {
+    let handle = null;
+    try { handle = await PrLocalIdb.get(PR_LOCAL.idb.folderKey); } catch (e) { console.error(e); }
+    if (handle) {
+      const folder = new PrLocalFolder(handle);
+      try {
+        if (await folder.permission(false)) { await this.load(folder); return; }
+      } catch (e) { console.error(e); }
+    }
+    await this.view.gate(handle ? handle.name : '');
+  }
+
+  async reopen(msg, resolve) {
+    msg.textContent = '';
+    try {
+      const handle = await PrLocalIdb.get(PR_LOCAL.idb.folderKey);
+      const folder = new PrLocalFolder(handle);
+      if (!(await folder.permission(true))) { msg.textContent = PR_LOCAL.messages.denied; return; }
+      await this.load(folder);
+      this.view.closeGate();
+      resolve();
+    } catch (e) {
+      console.error(e);
+      msg.textContent = e.message || String(e);
+    }
+  }
+
+  async choose(msg, resolve) {
+    if (msg) msg.textContent = '';
+    if (!this.supported()) { if (msg) msg.textContent = PR_LOCAL.messages.unsupported; return; }
+    let handle;
+    try { handle = await window.showDirectoryPicker({ id: 'prompt-reel-local', mode: 'readwrite' }); } catch (e) { return; }
+    await this.adopt(handle, msg, resolve);
+  }
+
+  async lastHandle() {
+    try { return (await PrLocalIdb.get(PR_LOCAL.idb.folderKey)) || null; } catch (e) { return null; }
+  }
+
+  async adopt(handle, msg, resolve) {
+    if (msg) msg.textContent = '';
+    const folder = new PrLocalFolder(handle);
+    try {
+      if (!(await folder.permission(true))) { if (msg) msg.textContent = PR_LOCAL.messages.denied; return; }
+      const sheets = new PrLocalSheets(folder);
+      if (!(await sheets.load())) {
+        if (!window.confirm(PR_LOCAL.messages.noBackup)) return;
+        await sheets.create();
+      }
+      await PrLocalIdb.set(PR_LOCAL.idb.folderKey, handle);
+      this.writeFlag(true);
+      if (resolve) {
+        await this.load(folder, sheets);
+        this.view.closeGate();
+        resolve();
+        return;
+      }
+      location.reload();
+    } catch (e) {
+      console.error(e);
+      if (msg) msg.textContent = e.message || String(e);
+    }
+  }
+
+  async disable() {
+    this.writeFlag(false);
+    location.reload();
+  }
+
+  async load(folder, sheets) {
+    const loading = document.getElementById('loadingText');
+    if (loading) loading.textContent = PR_LOCAL.labels.loading;
+    this.folder = folder;
+    this.sheets = sheets || new PrLocalSheets(folder);
+    if (!sheets && !(await this.sheets.load())) await this.sheets.create();
+    this.sheets.onError = (e) => window.alert(PR_LOCAL.messages.saveFailed + (e.message || e));
+    await folder.scan();
+    this.backend = new PrLocalBackend(folder, this.sheets);
+    this.backend.onPostsChanged = () => this.translator.schedule();
+    this.xlsx = new PrLocalXlsx(folder, this.sheets);
+    this.sheets.onSaved = () => { if (this.settings.get('xlsx')) this.xlsx.schedule(); };
+    if (this.settings.get('xlsx')) this.xlsx.schedule();
+    this.media.folder = folder;
+    this.view.paint();
+    this.translator.schedule();
+  }
+
+  refreshDictionary() {
+    if (typeof buildInternalDict !== 'function' || !this.backend) return;
+    buildInternalDict(this.backend.dictionary());
+    const tab = document.getElementById('tab-databank');
+    if (tab && tab.classList.contains('active') && typeof renderDatabank === 'function') renderDatabank();
+  }
+
+  civitaiOn() {
+    return !!this.settings.get('civitai');
+  }
+
+  async civitai(hash) {
+    const key = String(hash || '').toLowerCase();
+    if (!this.civitaiOn() || !PR_LOCAL.modelHashRe.test(key)) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PR_LOCAL.civitai.timeoutMs);
+    try {
+      const res = await (this.media.rawFetch || window.fetch)(PR_LOCAL.civitai.url + encodeURIComponent(key), { signal: ctrl.signal });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  clone(v) {
+    return v === undefined ? v : JSON.parse(JSON.stringify(v));
+  }
+
+  async get(url) {
+    const params = {};
+    new URL(url, location.href).searchParams.forEach((v, k) => { params[k] = v; });
+    return this.clone(await this.backend.get(params));
+  }
+
+  async post(payload) {
+    return this.clone(await this.backend.post(this.clone(payload)));
+  }
+
+  upload(file, onProgress, opts) {
+    return this.backend.uploadFile(file, onProgress, opts);
+  }
+
+  async file(url) {
+    const id = PrLocalUtil.idOf(url);
+    const f = id ? await this.folder.file(id) : null;
+    if (!f) throw new Error(PR_LOCAL.messages.notFound + (id || url));
+    return f;
+  }
+}
+
+const PrLocal = new PrLocalApp();
+</script>
+
+<script>
   // ▼▼▼ ここをデプロイしたウェブアプリのURLに書き換えてください ▼▼▼
   const GAS_URL = 'https://script.google.com/macros/s/AKfycbxNsk0jrPHQLQE9akiT5OiM7iKG-VohCAUPErea_dd3JFLjBj4xBXi_lKkVRaEFyQQn/exec';
   // ▲▲▲ ───────────────────────────────────── ▲▲▲
@@ -7170,7 +9382,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   const detailFetchedIds = {}; // rest完了前に個別取得済みの投稿id(二重取得防止)
   let openDetailPostId = null; // 現在詳細モーダルで開いている投稿id(背後補完後の更新判定用)
   let detailOpenSeq = 0;
-  const DEFAULT_OPTIONS = { notifyBrowse: true, notifyVideo: true, notifyNovel: true, notifyPrompt: true, notifyRequest: true, notifyFix: true, notifyBoard: true, like: true, likeCount: true, downloadCount: true, comment: true, author: true, board: true, boardVote: true, video: true, tabNovel: true, model: true, notifyModel: true, fixRequest: false, dislike: false, dislikeCount: true, ownerEdit: false, inpaint: false, loginEnabled: true, tabPost: true, tabBrowse: true, tabPrompt: true, tabRequest: true, tabDatabank: true, tabUsage: true, tabGuide: true, tabLink: true, linkBasePrompt: true, linkParent: true, linkReference: true, linkRequest: true, research: true, videoHighQuality: true, dislikeThreshold: 10 };
+  const DEFAULT_OPTIONS = { notifyBrowse: true, notifyVideo: true, notifyNovel: true, notifyPrompt: true, notifyRequest: true, notifyFix: true, notifyBoard: true, like: true, likeCount: true, downloadCount: true, comment: true, author: true, board: true, boardVote: true, video: true, tabNovel: true, model: true, notifyModel: true, fixRequest: false, dislike: false, dislikeCount: true, ownerEdit: false, inpaint: false, loginEnabled: true, tabPost: true, tabBrowse: true, tabPrompt: true, tabRequest: true, tabDatabank: true, tabUsage: true, tabGuide: true, tabLink: true, linkBasePrompt: true, linkParent: true, linkReference: true, linkRequest: true, research: true, videoHighQuality: true, localMode: false, dislikeThreshold: 10 };
   let options = Object.assign({}, DEFAULT_OPTIONS);
   let selectedTags = []; // 投稿フォーム用
   let selectedCategory = ''; // 投稿フォーム用: 作品の属性(版権/オリジナル/その他)
@@ -9542,6 +11754,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   // GAS WebアプリはクロスオリジンfetchだとCORSでブロックされることがあるため、
   // <script>タグ読み込み(JSONP)で取得する。
   function jsonpRequest(url, timeoutMs) {
+    if (PrLocal.on) return PrLocal.get(url);
     return new Promise(function (resolve, reject) {
       const callbackName = 'jsonp_cb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
       const script = document.createElement('script');
@@ -9734,7 +11947,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   function videoPlayerHtml(url) {
     const id = driveFileIdFromUrl(url);
     if (!id) return '<div class="value">(動画を表示できません)</div>';
-    const inner = options.videoHighQuality
+    const inner = options.videoHighQuality && !PrLocal.on
       ? '<div class="video-loading"><div class="spinner"></div><span>準備中...</span></div>'
       : videoStreamHtml(id);
     return '<div class="video-frame" data-fileid="' + escapeHtml(id) + '">' + inner + '</div>';
@@ -9797,6 +12010,12 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
     if (length) payload.length = length;
     // 一覧の取得と同じく、ログイン画面が有効なときは認証済みでないと読み出せない
     if (siteAuthToken) payload.token = siteAuthToken;
+    if (PrLocal.on) {
+      const lr = await PrLocal.post(payload);
+      if (!lr || !lr.success) throw new Error((lr && lr.error) || '動画を読み出せませんでした');
+      if (onBytes) onBytes(lr.length || 0);
+      return lr;
+    }
     const res = await fetch(GAS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -11816,6 +14035,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
     document.body.classList.toggle('opt-fixrequest', !!options.fixRequest);
     document.body.classList.toggle('opt-owneredit', !!options.ownerEdit);
     document.body.classList.toggle('opt-inpaint', !!options.inpaint);
+    document.body.classList.toggle('opt-localmode', !!options.localMode);
     document.body.classList.toggle('opt-no-dislike', !options.dislike);
     document.body.classList.toggle('opt-no-tab-post', !options.tabPost);
     document.body.classList.toggle('opt-no-tab-browse', !options.tabBrowse);
@@ -13104,12 +15324,11 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   async function postAction(payload) {
     if (VOTE_ACTIONS[payload.action]) payload = Object.assign({}, payload, { voterId: getVoterId() });
     const body = siteAuthToken ? Object.assign({}, payload, { token: siteAuthToken }) : payload;
-    const res = await fetch(GAS_URL, {
+    const r = PrLocal.on ? await PrLocal.post(body) : await (await fetch(GAS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
-    });
-    const r = await res.json();
+    })).json();
     if (r && r.success && (!payload.action || payload.action === 'board')) rememberOwnPost(r.message ? r.message.id : r.id);
     if (r && r.success === false && r.error === 'login') {
       r.error = 'ログインの有効期限が切れました。ログインし直してから、もう一度お試しください。';
@@ -14955,6 +17174,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   // 画像の元ファイルを受け取る(Drive の画像は GAS の中継で分割して受け取る。CORS で直接は読めないため)
   async function fetchImageBlob(imageUrl) {
     const id = driveFileId(imageUrl);
+    if (PrLocal.on && id) return PrLocal.file(imageUrl);
     if (!id) {
       const res = await fetch(imageUrl);
       if (!res.ok) throw new Error('status ' + res.status);
@@ -19372,6 +21592,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   const civitaiCache = {};
   function civitaiLookup(hash) {
     const key = String(hash || '').toLowerCase();
+    if (PrLocal.on && !civitaiCache[key]) civitaiCache[key] = PrLocal.civitai(key);
     if (!civitaiCache[key]) {
       civitaiCache[key] = (async function () {
         const ctrl = new AbortController();
@@ -19458,6 +21679,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
     const savedHash = hashes.find(function (h) { return modelInfoMap[h.toLowerCase()]; });
     const saved = savedHash ? modelInfoMap[savedHash.toLowerCase()] : null;
     if (saved && body0) renderCivitaiBody(body0, saved, '');
+    if (PrLocal.on && !PrLocal.civitaiOn()) { if (body0) body0.innerHTML = civitaiFallbackHtml(e, PR_LOCAL.labels.civitaiOff); return; }
     let live = null;
     let liveHash = '';
     const order = savedHash ? [savedHash].concat(hashes.filter(function (h) { return h !== savedHash; })) : hashes;
@@ -19995,6 +22217,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   function waitMs(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
 
   async function uploadModelFile(file, onProgress, opts) {
+    if (PrLocal.on) return PrLocal.upload(file, onProgress, opts);
     const start = await postAction({ action: 'modelUploadStart', name: file.name, size: file.size, purpose: opts && opts.purpose, mime: opts && opts.mime });
     if (!start || !start.success) throw new Error((start && start.error) || 'アップロードを開始できませんでした');
     const chunkBytes = Number(start.chunkBytes);
@@ -20213,6 +22436,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   function closeAdminAuthModal() { adminAuthOverlay.classList.remove('open'); }
 
   adminBtn.addEventListener('click', function () {
+    if (PrLocal.on) { adminPassword = adminMode ? '' : 'local'; setAdminMode(!adminMode); return; }
     if (adminMode) { localStorage.removeItem('pr_admin_pw'); setAdminMode(false); } else openAdminAuthModal();
   });
   document.getElementById('adminAuthCloseBtn').addEventListener('click', closeAdminAuthModal);
@@ -20244,6 +22468,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   }
 
   async function tryAutoAdminLogin() {
+    if (PrLocal.on) return;
     const stored = localStorage.getItem('pr_admin_pw');
     if (!stored || adminMode) return;
     try {
@@ -20477,7 +22702,8 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
     { key: 'ownerEdit', group: 'post', label: '投稿者による編集', desc: 'オンにすると、投稿フォームに「編集用パスワード」欄が表示され、詳細画面には常に「編集」ボタンが表示されます(表示の統一のため)。「編集」ボタンを押すとパスワード入力画面が出て、投稿時に設定したパスワードを入力した人だけが編集できます。パスワードを設定していない投稿はボタンは出ますが、どの値を入力しても編集できません(オフのときは欄もボタンも表示されません)' },
     { key: 'inpaint', group: 'post', label: '修正後画像モード', desc: 'オンにすると、画像投稿フォームの右上に「修正後画像モード」トグルが表示されます。トグルを押すと、元画像からプロンプト・生成設定だけを読み取り、実際に投稿する画像には修正後(inpaint など)の画像を選べます(オフのときはトグルごと表示されません)' },
     { key: 'videoHighQuality', group: 'site', label: '動画の高画質再生', desc: 'オンにすると、動画を開いたときに実体を読み込んでから再生します。Driveは大きい動画を低画質に変換して配信するため、オンのほうが元の画質で見られますが、読み込みが終わるまで数十秒かかることがあります。オフにすると従来どおりDriveから直接再生します(すぐ始まりますが、大きい動画は低画質になります)。オンでも読み込みに失敗した場合は自動で従来の再生に切り替わります' },
-    { key: 'loginEnabled', group: 'site', label: 'ログイン画面', desc: 'オンにすると、サイトを開いたときにパスワード入力画面を表示します(変更は次回読み込みから反映)。パスワードや表示メッセージ・画像はadminシートで管理します' }
+    { key: 'loginEnabled', group: 'site', label: 'ログイン画面', desc: 'オンにすると、サイトを開いたときにパスワード入力画面を表示します(変更は次回読み込みから反映)。パスワードや表示メッセージ・画像はadminシートで管理します' },
+    { key: 'localMode', group: 'site', label: 'ローカルモード(試験運用)', desc: 'オンにすると、管理モードでないときも右上に「ローカル」ボタンを出します。各自が自分のPCのフォルダで Prompt Reel を使えるようになります(Googleのスプレッドシート・ドライブには影響しません)。オフの間は管理モードのときだけ出ます' },
   ];
   const adminOptionsOverlay = document.getElementById('adminOptionsOverlay');
   const adminOptionsBody = document.getElementById('adminOptionsBody');
@@ -20617,6 +22843,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   async function runBackupNow() {
     var status = document.getElementById('backupStatus');
     if (status) status.textContent = '';
+    if (PrLocal.on) { if (status) status.textContent = PR_LOCAL.labels.backupNote; return; }
     showLoading('バックアップ更新中...');
     try {
       const r = await postAction({ action: 'backup', password: adminPassword });
@@ -20705,6 +22932,9 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
       // 黙って戻さず原因を明示する。
       const returned = result.options || {};
       const missing = ['fixRequest', 'dislike', 'ownerEdit', 'inpaint', 'loginEnabled', 'tabBrowse', 'tabLink', 'linkBasePrompt'].filter(function (k) { return !(k in returned); });
+      if (draftOptions.localMode && !('localMode' in returned)) {
+        throw new Error(PR_LOCAL.messages.optionNeedsGas);
+      }
       if (missing.length) {
         throw new Error('GAS側が新機能に未対応です。最新の Code.gs を貼り付けたうえで「デプロイを管理」→ 新しいバージョンとして更新し、setup を再実行してください。');
       }
@@ -21649,6 +23879,13 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
   }
 
   async function startApp() {
+    PrLocal.ready();
+    if (PrLocal.on) {
+      await PrLocal.start();
+      siteLoginEnabled = false;
+      proceedToApp();
+      return;
+    }
     const checking = document.getElementById('loginChecking');
     const checkingText = checking ? checking.querySelector('span') : null;
     let cfg = null;
