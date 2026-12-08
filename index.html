@@ -3135,6 +3135,36 @@
   .board-files .doc-row .doc-name{ font-size:12px; }
   .board-files.is-alone{ margin-top:0; padding-top:0; border-top:0; }
   .board-file-count{ font-size:11px; color:var(--ink-dim); }
+
+/* ===== APP DIALOG（alert / confirm / prompt の代わり。shared/js/AppDialog.js） ===== */
+dialog.app-dlg {
+  width: min(420px, 100vw - 32px); max-width: none; padding: 0; margin: auto;
+  border: none; border-radius: var(--radius-l, 12px); background: var(--surface); color: var(--ink);
+  box-shadow: var(--shadow-high, 0 0 0 1px var(--line-strong));
+  font: inherit; font-size: 14px;
+}
+dialog.app-dlg::backdrop { background: var(--backdrop, rgba(0, 0, 0, .5)); }
+.app-dlg-body { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 20px 20px 16px; }
+.app-dlg-title { margin: 0; font-size: 16px; font-weight: 700; }
+.app-dlg-msg { margin: 0; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60dvh; overflow-y: auto; }
+.app-dlg-input {
+  box-sizing: border-box; width: 100%; height: var(--h-control, 32px); padding: 0 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-s, 10px); background: var(--surface-2); color: var(--ink); font: inherit;
+}
+.app-dlg-input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.app-dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.app-dlg-btn {
+  min-width: 88px; height: var(--h-control, 32px); padding: 0 14px;
+  border: none; border-radius: var(--radius-s, 10px); background: var(--control); color: var(--ink);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.app-dlg-btn:hover { background: var(--control-hover); }
+.app-dlg-btn:active { scale: .98; }
+.app-dlg-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.app-dlg-btn.is-ok { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.app-dlg-btn.is-ok:hover { background: var(--primary-hover, var(--primary)); }
+.app-dlg-btn.is-danger { background: var(--danger-fill, var(--danger)); color: var(--on-danger); font-weight: 600; }
+.app-dlg-btn.is-danger:hover { background: var(--danger-fill-hover, var(--danger-fill, var(--danger))); }
 </style>
 </head>
 <body>
@@ -6938,6 +6968,115 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
 <datalist id="dl_all_tags"></datalist>
 
 <script>
+// ===== アプリ内のお知らせ・確認・入力ダイアログ（alert / confirm / prompt の代わり） =====
+// ブラウザ標準の alert・confirm・prompt は見た目がアプリと合わず、処理も止めてしまうので、<dialog> で出す。
+// どれも Promise を返す。呼び出し側は await して結果を受け取る。
+//   await AppDialog.alert("保存できませんでした");
+//   if (!(await AppDialog.confirm("削除しますか？", { danger: true }))) return;
+//   const name = await AppDialog.prompt("名前", "初期値");   // キャンセルなら null
+// 見た目は shared/css/app-dialog.css（各アプリのトークンで描く）。
+// 押したボタンが「別ウィンドウ」に出したパネルの中にあるときは、そのウィンドウにダイアログを出す。
+class AppDialog {
+  static labels = { ok: "OK", cancel: "キャンセル" };
+
+  static alert(message, opts = {}) {
+    return AppDialog.open({ kind: "alert", message, ...opts }).then(() => undefined);
+  }
+
+  // OK なら true、キャンセル・Esc なら false
+  static confirm(message, opts = {}) {
+    return AppDialog.open({ kind: "confirm", message, ...opts }).then((r) => r === true);
+  }
+
+  // OK なら入力した文字列、キャンセル・Esc なら null
+  static prompt(message, value = "", opts = {}) {
+    return AppDialog.open({ kind: "prompt", message, value, ...opts });
+  }
+
+  // いま処理中のイベントが起きた document（別ウィンドウのパネルなら、そのウィンドウ）
+  static targetDocument() {
+    const t = globalThis.event && globalThis.event.target;
+    const doc = t && (t.ownerDocument || (t.nodeType === 9 ? t : null));
+    return doc && doc.defaultView && !doc.defaultView.closed ? doc : document;
+  }
+
+  static open({ kind, message, value = "", title = "", okText, cancelText, danger = false, placeholder = "" }) {
+    const doc = AppDialog.targetDocument();
+    const make = (tag, cls, text) => {
+      const el = doc.createElement(tag);
+      if (cls) el.className = cls;
+      if (text != null) el.textContent = text;
+      return el;
+    };
+    const dlg = make("dialog", `app-dlg app-dlg-${kind}`);
+    dlg.setAttribute("aria-modal", "true");
+    const form = make("form", "app-dlg-body");
+    form.method = "dialog";
+    if (title) form.append(make("h2", "app-dlg-title", title));
+    const msg = make("p", "app-dlg-msg", String(message ?? ""));
+    msg.id = `app-dlg-msg-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    dlg.setAttribute("aria-describedby", msg.id);
+    form.append(msg);
+    let input = null;
+    if (kind === "prompt") {
+      input = make("input", "app-dlg-input");
+      input.type = "text";
+      input.value = value == null ? "" : String(value);
+      input.placeholder = placeholder;
+      input.setAttribute("aria-labelledby", msg.id);
+      form.append(input);
+    }
+    const row = make("div", "app-dlg-actions");
+    let cancel = null;
+    if (kind !== "alert") {
+      cancel = make("button", "app-dlg-btn", cancelText || AppDialog.labels.cancel);
+      cancel.type = "button";
+      row.append(cancel);
+    }
+    const ok = make("button", `app-dlg-btn ${danger ? "is-danger" : "is-ok"}`, okText || AppDialog.labels.ok);
+    ok.type = "submit";
+    row.append(ok);
+    form.append(row);
+    dlg.append(form);
+    doc.body.append(dlg);
+
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        if (dlg.open) dlg.close();
+        dlg.remove();
+        resolve(result);
+      };
+      const cancelResult = kind === "prompt" ? null : false;
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        finish(kind === "prompt" ? input.value : true);
+      });
+      if (cancel) cancel.addEventListener("click", () => finish(cancelResult));
+      // Esc（cancel イベント）や、外から閉じられたとき
+      dlg.addEventListener("cancel", (e) => { e.preventDefault(); finish(kind === "alert" ? true : cancelResult); });
+      dlg.addEventListener("close", () => finish(kind === "alert" ? true : cancelResult));
+      try {
+        dlg.showModal();
+      } catch (err) {
+        // <dialog> が使えない・開けないときは、ブラウザ標準のものに戻す（処理を止めないため）
+        console.debug("[AppDialog] showModal できないため標準のダイアログを使います", err);
+        dlg.remove();
+        done = true;
+        const w = doc.defaultView || window;
+        if (kind === "alert") { w.alert(message); resolve(true); }
+        else if (kind === "confirm") resolve(w.confirm(message));
+        else resolve(w.prompt(message, value));
+        return;
+      }
+      if (input) { input.focus(); input.select(); }
+      else ok.focus();
+    });
+  }
+}
+
 // ===== LOCAL MODE: SETTINGS =====
 const PR_LOCAL = {
   storageKey: 'pr_local_mode',
@@ -8882,7 +9021,7 @@ class PrLocalSettings {
 
   set(key, value) {
     this.values[key] = value;
-    try { localStorage.setItem(PR_LOCAL.settingsKey, JSON.stringify(this.values)); } catch (e) {}
+    try { localStorage.setItem(PR_LOCAL.settingsKey, JSON.stringify(this.values)); } catch (e) { console.debug('[Prompt Reel] PrLocalSettings.js: 無視したエラー', e); }
   }
 }
 
@@ -9002,7 +9141,7 @@ class PrLocalApp {
   }
 
   writeFlag(on) {
-    try { if (on) localStorage.setItem(PR_LOCAL.storageKey, '1'); else localStorage.removeItem(PR_LOCAL.storageKey); } catch (e) {}
+    try { if (on) localStorage.setItem(PR_LOCAL.storageKey, '1'); else localStorage.removeItem(PR_LOCAL.storageKey); } catch (e) { console.debug('[Prompt Reel] PrLocalApp.js: 無視したエラー', e); }
   }
 
   supported() {
@@ -9060,7 +9199,7 @@ class PrLocalApp {
       if (!(await folder.permission(true))) { if (msg) msg.textContent = PR_LOCAL.messages.denied; return; }
       const sheets = new PrLocalSheets(folder);
       if (!(await sheets.load())) {
-        if (!window.confirm(PR_LOCAL.messages.noBackup)) return;
+        if (!(await AppDialog.confirm(PR_LOCAL.messages.noBackup))) return;
         await sheets.create();
       }
       await PrLocalIdb.set(PR_LOCAL.idb.folderKey, handle);
@@ -9080,7 +9219,7 @@ class PrLocalApp {
   }
 
   rememberAdmin(on) {
-    try { if (on) localStorage.setItem(PR_LOCAL.adminKey, '1'); else localStorage.removeItem(PR_LOCAL.adminKey); } catch (e) {}
+    try { if (on) localStorage.setItem(PR_LOCAL.adminKey, '1'); else localStorage.removeItem(PR_LOCAL.adminKey); } catch (e) { console.debug('[Prompt Reel] PrLocalApp.js: 無視したエラー', e); }
   }
 
   adminRemembered() {
@@ -9098,7 +9237,7 @@ class PrLocalApp {
     this.folder = folder;
     this.sheets = sheets || new PrLocalSheets(folder);
     if (!sheets && !(await this.sheets.load())) await this.sheets.create();
-    this.sheets.onError = (e) => window.alert(PR_LOCAL.messages.saveFailed + (e.message || e));
+    this.sheets.onError = (e) => AppDialog.alert(PR_LOCAL.messages.saveFailed + (e.message || e));
     await folder.scan();
     this.backend = new PrLocalBackend(folder, this.sheets);
     this.backend.onPostsChanged = () => this.translator.schedule();
@@ -9662,13 +9801,13 @@ const PrLocal = new PrLocalApp();
   let likedPosts = {};
   try { likedPosts = JSON.parse(localStorage.getItem('likedPosts') || '{}'); } catch (e) { likedPosts = {}; }
   function saveLiked() {
-    try { localStorage.setItem('likedPosts', JSON.stringify(likedPosts)); } catch (e) {}
+    try { localStorage.setItem('likedPosts', JSON.stringify(likedPosts)); } catch (e) { console.debug('[Prompt Reel] ゲーム投稿一覧.js: 無視したエラー', e); }
   }
 
   let dislikedPosts = {};
   try { dislikedPosts = JSON.parse(localStorage.getItem('dislikedPosts') || '{}'); } catch (e) { dislikedPosts = {}; }
   function saveDisliked() {
-    try { localStorage.setItem('dislikedPosts', JSON.stringify(dislikedPosts)); } catch (e) {}
+    try { localStorage.setItem('dislikedPosts', JSON.stringify(dislikedPosts)); } catch (e) { console.debug('[Prompt Reel] ゲーム投稿一覧.js: 無視したエラー', e); }
   }
   function dislikeThreshold() {
     const n = Number(options.dislikeThreshold);
@@ -9683,8 +9822,8 @@ const PrLocal = new PrLocalApp();
   }
   // ---- 管理モード中だけ効く「投稿の非表示」(クライアント/端末ローカル。サーバや他利用者には一切影響しない) ----
   let adminHiddenIds = new Set();
-  try { adminHiddenIds = new Set((JSON.parse(localStorage.getItem('pr_admin_hidden') || '[]') || []).map(String)); } catch (e) {}
-  function saveAdminHidden() { try { localStorage.setItem('pr_admin_hidden', JSON.stringify(Array.from(adminHiddenIds))); } catch (e) {} }
+  try { adminHiddenIds = new Set((JSON.parse(localStorage.getItem('pr_admin_hidden') || '[]') || []).map(String)); } catch (e) { console.debug('[Prompt Reel] 管理モード中だけ効く-投稿の非表示.js: 無視したエラー', e); }
+  function saveAdminHidden() { try { localStorage.setItem('pr_admin_hidden', JSON.stringify(Array.from(adminHiddenIds))); } catch (e) { console.debug('[Prompt Reel] 管理モード中だけ効く-投稿の非表示.js: 無視したエラー', e); } }
 
   /* ===== 研究作品(★) =====
      管理者が★を付けた投稿。研究色の強い作品が埋もれないよう、一覧の
@@ -9711,7 +9850,7 @@ const PrLocal = new PrLocalApp();
       post.research = !next;
       refreshAfterAdminChange();
       updateCountUI(id);
-      window.alert('研究作品の保存に失敗しました: ' + (err.message || err));
+      await AppDialog.alert('研究作品の保存に失敗しました: ' + (err.message || err));
     }
   }
 
@@ -9742,7 +9881,7 @@ const PrLocal = new PrLocalApp();
   let boardVotes = {};
   try { boardVotes = JSON.parse(localStorage.getItem('boardVotes') || '{}'); } catch (e) { boardVotes = {}; }
   function saveBoardVotes() {
-    try { localStorage.setItem('boardVotes', JSON.stringify(boardVotes)); } catch (e) {}
+    try { localStorage.setItem('boardVotes', JSON.stringify(boardVotes)); } catch (e) { console.debug('[Prompt Reel] 研究作品.js: 無視したエラー', e); }
   }
 
   // ===== DEFERRED TAB REFRESH =====
@@ -10511,11 +10650,11 @@ const PrLocal = new PrLocalApp();
     const imageKind = kind === 'stillmange' || kind === 'stillsheet' || kind === 'stillframe';
     const imageApp = kind === 'stillsheet' ? 'Stillsheet' : kind === 'stillframe' ? 'Stillframe' : 'Stillmange';
     if (imageKind && !options.tabPost) {
-      alert('いまは投稿が無効になっているため、' + imageApp + ' から受け取れません。管理者に確認してください。');
+      await AppDialog.alert('いまは投稿が無効になっているため、' + imageApp + ' から受け取れません。管理者に確認してください。');
       return;
     }
     if (!imageKind && (!options.tabPost || !options.video)) {
-      alert('いまは動画の投稿が無効になっているため、Stillmotion から受け取れません。管理者に確認してください。');
+      await AppDialog.alert('いまは動画の投稿が無効になっているため、Stillmotion から受け取れません。管理者に確認してください。');
       return;
     }
     if (!(await ensureStillmotionAuth())) {
@@ -10641,13 +10780,13 @@ const PrLocal = new PrLocalApp();
      画像・動画・音声のファイルを、JSON に書かれたファイル名でそれぞれの場所に入れる。 */
   async function importStillsheetNovel(record, key) {
     if (!options.tabNovel) {
-      alert('いまはノベルゲームの投稿が無効になっているため、Stillsheet から受け取れません。管理者に確認してください。');
+      await AppDialog.alert('いまはノベルゲームの投稿が無効になっているため、Stillsheet から受け取れません。管理者に確認してください。');
       return;
     }
     if (isEditingImagePost()) await cancelAdminEdit(false);
     resetImageForm();
     setPostMode('novel');
-    if (!importNovelJsonText(String(record.meta.json || ''))) {
+    if (!(await importNovelJsonText(String(record.meta.json || '')))) {
       showStillmotionNotice('Stillsheet から受け取ったノベルゲームを読み込めませんでした。もう一度 Stillsheet の「Prompt Reel に投稿」を押してください。');
       return;
     }
@@ -11112,7 +11251,7 @@ const PrLocal = new PrLocalApp();
       grabY = pt.y - thumb.offsetTop;
       thumb.classList.add('lifted');
       variantStrip.classList.add('sorting');
-      try { thumb.setPointerCapture(pointerId); } catch (err) {}
+      try { thumb.setPointerCapture(pointerId); } catch (err) { console.debug('[Prompt Reel] 1-n-を1つの並びとして扱うための橋渡し.js: 無視したエラー', err); }
     }
     function onMove(ev) {
       if (ev.pointerId !== pointerId) return;
@@ -11423,12 +11562,12 @@ const PrLocal = new PrLocalApp();
             onStart: function () { link.textContent = 'ダウンロード中 0%'; },
             onProgress: function (done, total) { link.textContent = 'ダウンロード中 ' + Math.floor(done * 100 / total) + '%'; }
           });
-          if (result === 'direct' && window.confirm('このブラウザでは、大きいファイルを投稿したときの名前で保存できません。\nDriveから直接ダウンロードしますか？(ファイル名は管理用の名前になります)')) {
+          if (result === 'direct' && (await AppDialog.confirm('このブラウザでは、大きいファイルを投稿したときの名前で保存できません。\nDriveから直接ダウンロードしますか？(ファイル名は管理用の名前になります)'))) {
             window.open('https://drive.usercontent.google.com/download?export=download&confirm=t&id=' + encodeURIComponent(id), '_blank', 'noopener');
           }
         } catch (err) {
           console.error(err);
-          window.alert('ダウンロードに失敗しました。時間をおいてもう一度お試しください(' + (err.message || err) + ')');
+          await AppDialog.alert('ダウンロードに失敗しました。時間をおいてもう一度お試しください(' + (err.message || err) + ')');
         } finally {
           link.textContent = label;
           delete link.dataset.busy;
@@ -11646,8 +11785,8 @@ const PrLocal = new PrLocalApp();
   function decodeUnicodeUserComment(body) {
     function score(s) { let c = 0; const n = Math.min(s.length, 40); for (let i = 0; i < n; i++) { const cc = s.charCodeAt(i); if (cc >= 0x20 && cc < 0x7f) c++; } return c; }
     let be = '', le = '';
-    try { be = new TextDecoder('utf-16be').decode(body); } catch (e) {}
-    try { le = new TextDecoder('utf-16le').decode(body); } catch (e) {}
+    try { be = new TextDecoder('utf-16be').decode(body); } catch (e) { console.debug('[Prompt Reel] 画像メタデータ読み取り.js: 無視したエラー', e); }
+    try { le = new TextDecoder('utf-16le').decode(body); } catch (e) { console.debug('[Prompt Reel] 画像メタデータ読み取り.js: 無視したエラー', e); }
     return (score(be) >= score(le) ? be : le).replace(/\u0000+$/, '');
   }
 
@@ -12099,7 +12238,7 @@ const PrLocal = new PrLocalApp();
   function releaseHqVideo() {
     if (!hq) return;
     hq.token.cancelled = true;
-    if (hq.url) { try { URL.revokeObjectURL(hq.url); } catch (e) {} }
+    if (hq.url) { try { URL.revokeObjectURL(hq.url); } catch (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); } }
     hq = null;
   }
 
@@ -12122,7 +12261,7 @@ const PrLocal = new PrLocalApp();
     v.setAttribute('playsinline', '');
     frame.appendChild(v);
     const rp = v.play();
-    if (rp && rp.catch) rp.catch(function () {});
+    if (rp && rp.catch) rp.catch(function (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); });
   }
 
   /* チャンクを1つ取り寄せる。onBytes を渡すと、応答が届いている途中でも
@@ -12222,7 +12361,7 @@ const PrLocal = new PrLocalApp();
       let firstFlew = 0;
       const firstReq = fetchVideoChunk(fileId, 0, VIDEO_HQ_CHUNK,
         function (n) { firstFlew += n; onBytes(n); });
-      firstReq.catch(function () {});   // 下で await するまでの未処理拒否を抑える
+      firstReq.catch(function (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); });   // 下で await するまでの未処理拒否を抑える
       const info = await fetchVideoChunk(fileId, 0, 1);
       if (token.cancelled) return;
       size = Number(info.size) || 0;
@@ -12252,7 +12391,7 @@ const PrLocal = new PrLocalApp();
       const workers = [];
       for (let i = 0; i < Math.min(VIDEO_HQ_PARALLEL, offsets.length); i++) {
         const w = worker();
-        w.catch(function () {});   // 1つ目を待っている間に失敗しても未処理拒否にしない(下の Promise.all で拾う)
+        w.catch(function (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); });   // 1つ目を待っている間に失敗しても未処理拒否にしない(下の Promise.all で拾う)
         workers.push(w);
       }
 
@@ -12309,7 +12448,7 @@ const PrLocal = new PrLocalApp();
         nativeVideo.src = srcs[idx];
         nativeVideo.load();
         const rp = nativeVideo.play();
-        if (rp && rp.catch) rp.catch(function () {});
+        if (rp && rp.catch) rp.catch(function (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); });
         return;
       }
       const fb = nativeVideo.dataset.fallback;
@@ -12318,10 +12457,10 @@ const PrLocal = new PrLocalApp();
     });
     // loop属性が効かない配信でも確実に繰り返すための保険
     nativeVideo.addEventListener('ended', function () {
-      try { nativeVideo.currentTime = 0; const rp = nativeVideo.play(); if (rp && rp.catch) rp.catch(function () {}); } catch (e) {}
+      try { nativeVideo.currentTime = 0; const rp = nativeVideo.play(); if (rp && rp.catch) rp.catch(function (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); }); } catch (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); }
     });
     const tryPlay = nativeVideo.play();
-    if (tryPlay && tryPlay.catch) tryPlay.catch(function () {});
+    if (tryPlay && tryPlay.catch) tryPlay.catch(function (e) { console.debug('[Prompt Reel] 高画質再生.js: 無視したエラー', e); });
   }
 
   /* モーダルを開いたあとの動画の立ち上げ。オプションに応じて、
@@ -12543,7 +12682,7 @@ const PrLocal = new PrLocalApp();
     // 次回のために「今の時刻」と「今オンになっている項目」を保存する
     const on = {};
     NOTIFY_TABS.forEach(function (n) { if (options[n.opt]) on[n.tab] = 1; });
-    try { localStorage.setItem(NOTIFY_KEY, JSON.stringify({ t: Date.now(), o: on })); } catch (e) {}
+    try { localStorage.setItem(NOTIFY_KEY, JSON.stringify({ t: Date.now(), o: on })); } catch (e) { console.debug('[Prompt Reel] 新着通知.js: 無視したエラー', e); }
   }
   function readOwnPosts() {
     try { return JSON.parse(localStorage.getItem(NOTIFY_MINE_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -12552,7 +12691,7 @@ const PrLocal = new PrLocalApp();
     if (!id) return;
     const mine = readOwnPosts();
     mine[String(id)] = 1;
-    try { localStorage.setItem(NOTIFY_MINE_KEY, JSON.stringify(mine)); } catch (e) {}
+    try { localStorage.setItem(NOTIFY_MINE_KEY, JSON.stringify(mine)); } catch (e) { console.debug('[Prompt Reel] 新着通知.js: 無視したエラー', e); }
   }
   // ===== NOTIFY SESSION =====
   class NotifySession {
@@ -12570,7 +12709,7 @@ const PrLocal = new PrLocalApp();
         loadBoardRead(this.baseline && this.baseline.t);
       }
       Object.assign(this.mine, readOwnPosts());
-      try { localStorage.removeItem(NOTIFY_MINE_KEY); } catch (e) {}
+      try { localStorage.removeItem(NOTIFY_MINE_KEY); } catch (e) { console.debug('[Prompt Reel] NotifySession.js: 無視したエラー', e); }
     }
 
     sinceFor(tab) {
@@ -12650,7 +12789,7 @@ const PrLocal = new PrLocalApp();
       allBoard.forEach(function (m) { if (!m.parentId) ids[String(m.id)] = 1; });
       Object.keys(boardRead.t).forEach(function (id) { if (!ids[id]) delete boardRead.t[id]; });
     }
-    try { localStorage.setItem(BOARD_READ_KEY, JSON.stringify(boardRead)); } catch (e) {}
+    try { localStorage.setItem(BOARD_READ_KEY, JSON.stringify(boardRead)); } catch (e) { console.debug('[Prompt Reel] 掲示板の未読.js: 無視したエラー', e); }
   }
   function boardThreadMessages(id) {
     return allBoard.filter(function (m) { return String(m.id) === String(id) || String(m.parentId || '') === String(id); });
@@ -12723,7 +12862,7 @@ const PrLocal = new PrLocalApp();
       localStorage.setItem(key, str);
     } catch (e) {
       // 容量超過などで保存できなくても動作に支障は無いので、古い分だけ消しておく
-      try { localStorage.removeItem(key); } catch (e2) {}
+      try { localStorage.removeItem(key); } catch (e2) { console.debug('[Prompt Reel] 表示用キャッシュ.js: 無視したエラー', e2); }
     }
   }
   function loadStageCache(key) {
@@ -12735,7 +12874,7 @@ const PrLocal = new PrLocalApp();
     } catch (e) { return null; }
   }
   function clearStageCache() {
-    try { localStorage.removeItem(CACHE_KEY_PARENTS); localStorage.removeItem(CACHE_KEY_REST); } catch (e) {}
+    try { localStorage.removeItem(CACHE_KEY_PARENTS); localStorage.removeItem(CACHE_KEY_REST); } catch (e) { console.debug('[Prompt Reel] 表示用キャッシュ.js: 無視したエラー', e); }
   }
 
   // アプリを開いたときの初回読み込み専用。
@@ -13659,7 +13798,7 @@ const PrLocal = new PrLocalApp();
   document.querySelectorAll('#categoryFilterToggle button').forEach(function (btn) {
     btn.addEventListener('click', function () {
       categoryFilter = btn.dataset.catfilter;
-      try { localStorage.setItem('pr_category_filter', categoryFilter); } catch (e) {}
+      try { localStorage.setItem('pr_category_filter', categoryFilter); } catch (e) { console.debug('[Prompt Reel] 複合ソートチップ.js: 無視したエラー', e); }
       syncCategoryFilterButtons();
       renderList();
     });
@@ -13735,10 +13874,10 @@ const PrLocal = new PrLocalApp();
     } else {
       searchAreaCollapsed = storedCollapsed === '1';
     }
-  } catch (e) {}
+  } catch (e) { console.debug('[Prompt Reel] 検索エリアの表示-非表示.js: 無視したエラー', e); }
   toggleSearchAreaBtn.addEventListener('click', function () {
     searchAreaCollapsed = !searchAreaCollapsed;
-    try { localStorage.setItem('pr_browse_search_collapsed', searchAreaCollapsed ? '1' : ''); } catch (e) {}
+    try { localStorage.setItem('pr_browse_search_collapsed', searchAreaCollapsed ? '1' : ''); } catch (e) { console.debug('[Prompt Reel] 検索エリアの表示-非表示.js: 無視したエラー', e); }
     applySearchAreaCollapsed(searchAreaCollapsed);
   });
 
@@ -13755,10 +13894,10 @@ const PrLocal = new PrLocalApp();
       const stored = localStorage.getItem(storageKey);
       if (stored === null) collapsed = window.matchMedia('(max-width: 680px)').matches;
       else collapsed = stored === '1';
-    } catch (e) {}
+    } catch (e) { console.debug('[Prompt Reel] 他タブの検索エリアも画像一覧と同じ折りたたみ挙動にする.js: 無視したエラー', e); }
     toggleBtn.addEventListener('click', function () {
       collapsed = !collapsed;
-      try { localStorage.setItem(storageKey, collapsed ? '1' : ''); } catch (e) {}
+      try { localStorage.setItem(storageKey, collapsed ? '1' : ''); } catch (e) { console.debug('[Prompt Reel] 他タブの検索エリアも画像一覧と同じ折りたたみ挙動にする.js: 無視したエラー', e); }
       apply(collapsed, false);
     });
     apply(collapsed, true);
@@ -15689,7 +15828,7 @@ const PrLocal = new PrLocalApp();
     if (reloginPending) return;
     reloginPending = true;
     siteAuthToken = '';
-    try { localStorage.removeItem('pr_login_pw'); } catch (e) {}
+    try { localStorage.removeItem('pr_login_pw'); } catch (e) { console.debug('[Prompt Reel] グッド一覧モーダル.js: 無視したエラー', e); }
     document.getElementById('loginGate').classList.remove('hidden');
     showLoginGate({ message: 'ログインの有効期限が切れました。もう一度ログインしてください(入力中の内容はそのまま残ります)。' });
   }
@@ -16057,7 +16196,7 @@ const PrLocal = new PrLocalApp();
   document.querySelectorAll('#vCategoryFilterToggle button').forEach(function (btn) {
     btn.addEventListener('click', function () {
       vCategoryFilter = btn.dataset.catfilter;
-      try { localStorage.setItem('pr_video_category_filter', vCategoryFilter); } catch (e) {}
+      try { localStorage.setItem('pr_video_category_filter', vCategoryFilter); } catch (e) { console.debug('[Prompt Reel] 動画一覧-並び替え・絞り込み・タグの配線.js: 無視したエラー', e); }
       syncVideoCategoryButtons();
       renderVideoList();
     });
@@ -16254,7 +16393,7 @@ const PrLocal = new PrLocalApp();
       el.oncanplaythrough = function () { finish(true); };
       el.onerror = function () { finish(false); };
       el.src = url;
-      try { el.load(); } catch (e) {}
+      try { el.load(); } catch (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); }
     });
   }
   function novelAssetMime(a) {
@@ -16330,7 +16469,7 @@ const PrLocal = new PrLocalApp();
     try {
       const saved = localStorage.getItem(NOVEL_MASTER_VOLUME.key);
       if (saved !== null && Number(saved) >= 0 && Number(saved) <= 1) masterVol = Number(saved);
-    } catch (e) {}
+    } catch (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); }
 
     mountEl.innerHTML = '' +
       '<div class="novel-player">' +
@@ -16407,7 +16546,7 @@ const PrLocal = new PrLocalApp();
       if (isVideoEl(el)) {
         el.pause();
         el.removeAttribute('src');
-        try { el.load(); } catch (e) {}
+        try { el.load(); } catch (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); }
       } else {
         el.removeAttribute('src');
       }
@@ -16542,9 +16681,9 @@ const PrLocal = new PrLocalApp();
           if (isVideoEl(backEl)) {
             backEl.muted = !(media.sound && soundOn);
             backEl.volume = masterVol;
-            try { backEl.currentTime = 0; } catch (e) {}
+            try { backEl.currentTime = 0; } catch (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); }
             const pr = backEl.play();
-            if (pr && pr.catch) pr.catch(function () {});
+            if (pr && pr.catch) pr.catch(function (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); });
           }
           backEl.classList.add('is-visible');
           // 表と裏を入れ替える(このとき旧・表はすでに非表示なので src を外してよい)
@@ -16630,9 +16769,9 @@ const PrLocal = new PrLocalApp();
       ch.el.loop = !!loop;
       ch.el.volume = ch.volume * masterVol;
       ch.el.muted = !soundOn;
-      try { ch.el.currentTime = 0; } catch (e) {}
+      try { ch.el.currentTime = 0; } catch (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); }
       const pr = ch.el.play();
-      if (pr && pr.catch) pr.catch(function () {});
+      if (pr && pr.catch) pr.catch(function (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); });
     }
     function chStop(ch) {
       ch.url = '';
@@ -16649,7 +16788,7 @@ const PrLocal = new PrLocalApp();
       [voiceEl].concat(channels.map(function (c) { return c.el; })).forEach(function (el) {
         el.src = NOVEL_SILENT_WAV;
         const pr = el.play();
-        if (pr && pr.then) pr.then(function () { el.pause(); }).catch(function () {});
+        if (pr && pr.then) pr.then(function () { el.pause(); }).catch(function (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); });
       });
     }
     function applySound() {
@@ -16668,7 +16807,7 @@ const PrLocal = new PrLocalApp();
     }
     volumeEl.addEventListener('input', function () {
       masterVol = Math.max(0, Math.min(1, Number(volumeEl.value) || 0));
-      try { localStorage.setItem(NOVEL_MASTER_VOLUME.key, String(masterVol)); } catch (e) {}
+      try { localStorage.setItem(NOVEL_MASTER_VOLUME.key, String(masterVol)); } catch (e) { console.debug('[Prompt Reel] novel-asset-preload.js: 無視したエラー', e); }
       applyVolume();
     });
     applyVolume();
@@ -17014,10 +17153,10 @@ const PrLocal = new PrLocalApp();
         const r = await downloadNovelZip(p, function (done, total) {
           btn.textContent = novelFillMsg(NOVEL_ZIP_MSG.preparing, { done: done, total: total });
         });
-        if (r.failed.length) alert(novelFillMsg(NOVEL_ZIP_MSG.failed, { n: r.failed.length, names: r.failed.join('、') }));
+        if (r.failed.length) await AppDialog.alert(novelFillMsg(NOVEL_ZIP_MSG.failed, { n: r.failed.length, names: r.failed.join('、') }));
       } catch (err) {
         console.error(err);
-        alert('ダウンロードに失敗しました: ' + (err.message || err));
+        await AppDialog.alert('ダウンロードに失敗しました: ' + (err.message || err));
       } finally {
         btn.textContent = NOVEL_ZIP_MSG.button;
         delete btn.dataset.busy;
@@ -17110,7 +17249,7 @@ const PrLocal = new PrLocalApp();
     });
     seek.addEventListener('change', function () {
       seeking = false;
-      try { el.currentTime = Number(seek.value) || 0; } catch (e) {}
+      try { el.currentTime = Number(seek.value) || 0; } catch (e) { console.debug('[Prompt Reel] detail-attached-audio.js: 無視したエラー', e); }
       paintTime();
     });
     vol.addEventListener('input', function () {
@@ -17431,7 +17570,7 @@ const PrLocal = new PrLocalApp();
   document.querySelectorAll('#nCategoryFilterToggle button').forEach(function (btn) {
     btn.addEventListener('click', function () {
       nCategoryFilter = btn.dataset.catfilter;
-      try { localStorage.setItem('pr_novel_category_filter', nCategoryFilter); } catch (e) {}
+      try { localStorage.setItem('pr_novel_category_filter', nCategoryFilter); } catch (e) { console.debug('[Prompt Reel] ゲーム一覧-並び替え・絞り込み・タグの配線.js: 無視したエラー', e); }
       syncNovelCategoryButtons();
       renderNovelList();
     });
@@ -17478,7 +17617,7 @@ const PrLocal = new PrLocalApp();
       btn.textContent = 'URLをコピーしました';
       setTimeout(function () { btn.textContent = '共有'; }, 1800);
     }, function () {
-      window.prompt('この共有URLをコピーしてください', url);
+      AppDialog.prompt('この共有URLをコピーしてください', url);
     });
   }
 
@@ -17575,11 +17714,11 @@ const PrLocal = new PrLocalApp();
     }
     hideLoading();
     if (!files.length) {
-      alert('画像を受け取れませんでした。時間をおいてもう一度お試しください。');
+      await AppDialog.alert('画像を受け取れませんでした。時間をおいてもう一度お試しください。');
       return;
     }
     saveBlobAs(buildStoredZip(files), safeFileName(post.title || ('image_' + post.id)) + '.zip');
-    if (failed.length) alert(failed.map(function (k) { return String(k).padStart(3, '0'); }).join('・') + ' 枚目は受け取れなかったため、ZIP に入っていません。');
+    if (failed.length) await AppDialog.alert(failed.map(function (k) { return String(k).padStart(3, '0'); }).join('・') + ' 枚目は受け取れなかったため、ZIP に入っていません。');
     countDownload(post);
   }
 
@@ -18058,7 +18197,7 @@ const PrLocal = new PrLocalApp();
     novelEditorAudio.pause();
     novelEditorAudio.src = f.objUrl;
     const pr = novelEditorAudio.play();
-    if (pr && pr.catch) pr.catch(function () {});
+    if (pr && pr.catch) pr.catch(function (e) { console.debug('[Prompt Reel] novel-audio-preview.js: 無視したエラー', e); });
   }
 
   function novelSlotHtml(slot, path, withLoop) {
@@ -18144,7 +18283,7 @@ const PrLocal = new PrLocalApp();
       : document.querySelector('.novel-scene[data-scene-idx="' + snap.scene + '"] .novel-line-row[data-line-idx="' + snap.line + '"] [data-line-' + snap.field + ']');
     if (!el) return;
     el.focus();
-    try { el.setSelectionRange(snap.pos, snap.pos); } catch (e) {}
+    try { el.setSelectionRange(snap.pos, snap.pos); } catch (e) { console.debug('[Prompt Reel] novel-audio-preview.js: 無視したエラー', e); }
   }
 
   function novelSceneSideHtml(s, bi) {
@@ -18261,11 +18400,11 @@ const PrLocal = new PrLocalApp();
       });
       const unstartBtn = groupEl.querySelector('[data-scene-unstart]');
       if (unstartBtn) unstartBtn.addEventListener('click', function () { novelSetSceneStart(g.start, false); });
-      groupEl.querySelector('[data-group-remove]').addEventListener('click', function () {
+      groupEl.querySelector('[data-group-remove]').addEventListener('click', async function () {
         const used = novelScenes.slice(g.start, g.end + 1).some(function (b) {
           return novelSceneHasMedia(b) || b.lines.some(novelLineFilled) || novelBlockHasSound(b);
         });
-        if (used && !window.confirm(NOVEL_EDITOR_MSG.groupRemove)) return;
+        if (used && !(await AppDialog.confirm(NOVEL_EDITOR_MSG.groupRemove, { danger: true }))) return;
         novelScenes.splice(g.start, g.end - g.start + 1);
         if (novelScenes[g.start]) novelScenes[g.start].sceneStart = true;
         renderNovelSceneList();
@@ -18941,7 +19080,7 @@ const PrLocal = new PrLocalApp();
       return !novelSceneHasMedia(s) && !novelBlockHasSound(s) && !s.imageName && !(s.lines || []).some(novelLineFilled);
     });
   }
-  function importNovelJsonText(text) {
+  async function importNovelJsonText(text) {
     const statusEl = document.getElementById('novelEditorStatus');
     let blocks;
     try {
@@ -18952,7 +19091,7 @@ const PrLocal = new PrLocalApp();
     }
     const lineCount = blocks.reduce(function (n, s) { return n + s.lines.filter(function (l) { return l.text || l.name; }).length; }, 0);
     if (!lineCount) { statusEl.textContent = NOVEL_EDITOR_MSG.jsonNoLines; return false; }
-    if (!novelEditorIsBlank() && !window.confirm(novelFillMsg(NOVEL_EDITOR_MSG.jsonReplace, { n: novelScenes.length }))) return false;
+    if (!novelEditorIsBlank() && !(await AppDialog.confirm(novelFillMsg(NOVEL_EDITOR_MSG.jsonReplace, { n: novelScenes.length }), { danger: true }))) return false;
     const oldMedia = {};
     novelScenes.forEach(function (s) {
       const key = novelNameKey(s.name || s.imageName);
@@ -18982,7 +19121,7 @@ const PrLocal = new PrLocalApp();
     try {
       const data = JSON.parse(text);
       if (titleEl && !titleEl.value.trim() && data && typeof data.title === 'string') titleEl.value = data.title;
-    } catch (e) {}
+    } catch (e) { console.debug('[Prompt Reel] novel-json.js: 無視したエラー', e); }
     renderNovelSceneList();
     return true;
   }
@@ -21053,7 +21192,7 @@ const PrLocal = new PrLocalApp();
   });
 
   async function adminDeleteBoard(messageId) {
-    if (!window.confirm('この投稿を削除しますか？')) return;
+    if (!(await AppDialog.confirm('この投稿を削除しますか？', { danger: true }))) return;
     showLoading('削除中...');
     try {
       const result = await postAction({ action: 'adminDeleteBoard', password: adminPassword, id: messageId });
@@ -21062,7 +21201,7 @@ const PrLocal = new PrLocalApp();
       renderBoard();
       refreshBoardThreadModal();
     } catch (err) {
-      window.alert('削除に失敗しました: ' + (err.message || err));
+      await AppDialog.alert('削除に失敗しました: ' + (err.message || err));
       console.error(err);
     } finally {
       hideLoading();
@@ -22256,7 +22395,7 @@ const PrLocal = new PrLocalApp();
       if (writable) await writable.close();
       else saveBlobAs(new Blob(parts, { type: 'application/octet-stream' }), name);
     } catch (err) {
-      if (writable) { try { await writable.abort(); } catch (e) {} }
+      if (writable) { try { await writable.abort(); } catch (e) { console.debug('[Prompt Reel] model-share-dlモデル.js: 無視したエラー', e); } }
       throw err;
     }
     return 'done';
@@ -22276,12 +22415,12 @@ const PrLocal = new PrLocalApp();
     } catch (err) {
       delete modelDownloads[p.id];
       renderModelDownloadState(p);
-      window.alert('ダウンロードに失敗しました。時間をおいてもう一度お試しください(' + (err.message || err) + ')');
+      await AppDialog.alert('ダウンロードに失敗しました。時間をおいてもう一度お試しください(' + (err.message || err) + ')');
       console.error(err);
       return;
     }
     if (result === 'direct') {
-      if (window.confirm('このブラウザでは、大きいファイルを投稿タイトルの名前で保存できません。\nDriveから直接ダウンロードしますか？(ファイル名は管理用の名前になります)')) openModelDirectDownload(p);
+      if (await AppDialog.confirm('このブラウザでは、大きいファイルを投稿タイトルの名前で保存できません。\nDriveから直接ダウンロードしますか？(ファイル名は管理用の名前になります)')) openModelDirectDownload(p);
       return;
     }
     if (result !== 'done') return;
@@ -22819,7 +22958,7 @@ const PrLocal = new PrLocalApp();
       const r = await postAction({ action: 'adminAuth', password: stored });
       if (r && r.success) { adminPassword = stored; setAdminMode(true); }
       else localStorage.removeItem('pr_admin_pw');
-    } catch (e) { /* 通信不調時は今回は入らず、次回に任せる */ }
+    } catch (e) { /* 通信不調時は今回は入らず、次回に任せる */ console.debug('[Prompt Reel] admin-mode.js: 無視したエラー', e); }
   }
 
   const ownerAuthOverlay = document.getElementById('ownerAuthOverlay');
@@ -22985,7 +23124,7 @@ const PrLocal = new PrLocalApp();
   }
 
   async function adminDeleteComment(commentId, postId) {
-    if (!window.confirm('このコメントを削除しますか？')) return;
+    if (!(await AppDialog.confirm('このコメントを削除しますか？', { danger: true }))) return;
     showLoading('削除中...');
     try {
       const result = await postAction({ action: 'adminDeleteComment', password: adminPassword, id: commentId });
@@ -22993,7 +23132,7 @@ const PrLocal = new PrLocalApp();
       allComments = allComments.filter(function (c) { return String(c.id) !== String(commentId); });
       renderCommentList(postId);
     } catch (err) {
-      window.alert('削除に失敗しました: ' + (err.message || err));
+      await AppDialog.alert('削除に失敗しました: ' + (err.message || err));
       console.error(err);
     } finally {
       hideLoading();
@@ -23447,7 +23586,7 @@ const PrLocal = new PrLocalApp();
     } finally {
       hideLoading();
     }
-    alert('投稿の内容(プロンプトなど)を読み込めなかったため、編集を開けませんでした。少し待ってから、もう一度「編集」を押してください。');
+    await AppDialog.alert('投稿の内容(プロンプトなど)を読み込めなかったため、編集を開けませんでした。少し待ってから、もう一度「編集」を押してください。');
     return null;
   }
 
@@ -23572,8 +23711,8 @@ const PrLocal = new PrLocalApp();
   function wireClearFormBtn(btnId, hasInput, reset, statusId) {
     const btn = document.getElementById(btnId);
     if (!btn) return;
-    btn.addEventListener('click', function () {
-      if (hasInput() && !window.confirm('入力中の内容を破棄して、フォームを空に戻します。よろしいですか？')) return;
+    btn.addEventListener('click', async function () {
+      if (hasInput() && !(await AppDialog.confirm('入力中の内容を破棄して、フォームを空に戻します。よろしいですか？', { danger: true }))) return;
       reset();
       // 必須項目の赤枠は入力し直すまで残るので、キャンセル時にまとめて消す
       document.querySelectorAll('.required-missing').forEach(function (el) { el.classList.remove('required-missing'); });
@@ -23612,7 +23751,7 @@ const PrLocal = new PrLocalApp();
 
   async function adminDeletePost(p) {
     const title = p.title || '(無題)';
-    if (!window.confirm('「' + title + '」を削除します。この操作は取り消せません。よろしいですか？')) return;
+    if (!(await AppDialog.confirm('「' + title + '」を削除します。この操作は取り消せません。よろしいですか？', { danger: true }))) return;
 
     showLoading('削除中...');
     try {
@@ -23637,7 +23776,7 @@ const PrLocal = new PrLocalApp();
       if (adminEditingPost && String(adminEditingPost.id) === String(p.id)) cancelAdminEdit(false);
       closeModal();
     } catch (err) {
-      window.alert('削除に失敗しました: ' + (err.message || err));
+      await AppDialog.alert('削除に失敗しました: ' + (err.message || err));
       console.error(err);
     } finally {
       hideLoading();
@@ -23878,7 +24017,7 @@ const PrLocal = new PrLocalApp();
   // プロンプトとして貼り付けやすいよう、単語の後ろに必ず「, 」を付けてコピーする
   function copyPromptWord(token) {
     const text = String(token || '').trim() + ', ';
-    navigator.clipboard.writeText(text).catch(function () {});
+    navigator.clipboard.writeText(text).catch(function (e) { console.debug('[Prompt Reel] プロンプト表示エリアの単語ごとの機能.js: 無視したエラー', e); });
   }
 
   /* タグ(#付きの投稿カテゴリ)をクリックしたらクリップボードへコピーする。
@@ -23892,7 +24031,7 @@ const PrLocal = new PrLocalApp();
     navigator.clipboard.writeText(text).then(function () {
       el.classList.add('tag-copied');
       setTimeout(function () { el.classList.remove('tag-copied'); }, 700);
-    }).catch(function () { window.prompt('以下をコピーしてください', text); });
+    }).catch(function () { AppDialog.prompt('以下をコピーしてください', text); });
   });
 
   function scopePostsForDatabank() {
@@ -24116,7 +24255,7 @@ const PrLocal = new PrLocalApp();
         btn.classList.remove('copied');
       }, 1200);
     }).catch(function () {
-      window.prompt('以下をコピーしてください', text);
+      AppDialog.prompt('以下をコピーしてください', text);
     });
   });
   function clearDbCart() {
@@ -24264,7 +24403,7 @@ const PrLocal = new PrLocalApp();
         try {
           const r = await postAction({ action: 'loginAuth', password: stored });
           if (r && r.success) { siteAuthToken = r.token || ''; proceedToApp(); return; }
-        } catch (e) { /* 再入力へ */ }
+        } catch (e) { /* 再入力へ */ console.debug('[Prompt Reel] login.js: 無視したエラー', e); }
         localStorage.removeItem('pr_login_pw');
       }
       showLoginGate(cfg);
@@ -24386,7 +24525,7 @@ const PrLocal = new PrLocalApp();
       updateContactBadge();
       openContactsModal();
     } catch (e) {
-      window.alert('更新に失敗しました: ' + (e.message || e));
+      await AppDialog.alert('更新に失敗しました: ' + (e.message || e));
       console.error(e);
     } finally {
       hideLoading();
@@ -24411,7 +24550,7 @@ const PrLocal = new PrLocalApp();
     } catch (e) { return []; }
   }
   function saveAnnounceReadSet(ids) {
-    try { localStorage.setItem(ANNOUNCE_READ_KEY, JSON.stringify(ids)); } catch (e) {}
+    try { localStorage.setItem(ANNOUNCE_READ_KEY, JSON.stringify(ids)); } catch (e) { console.debug('[Prompt Reel] announce.js: 無視したエラー', e); }
   }
   function markAnnounceRead(id) {
     const set = getAnnounceReadSet();
@@ -24591,7 +24730,7 @@ const PrLocal = new PrLocalApp();
   }
 
   async function adminDeleteAnnounce(id) {
-    if (!window.confirm('このお知らせを削除しますか？')) return;
+    if (!(await AppDialog.confirm('このお知らせを削除しますか？', { danger: true }))) return;
     showLoading('削除中...');
     try {
       const result = await postAction({ action: 'adminDeleteAnnounce', password: adminPassword, id: id });
@@ -24601,7 +24740,7 @@ const PrLocal = new PrLocalApp();
       if (sortedAnnounce().length) openAnnounceModal();
       else document.getElementById('announceOverlay').classList.remove('open');
     } catch (err) {
-      window.alert('削除に失敗しました: ' + (err.message || err));
+      await AppDialog.alert('削除に失敗しました: ' + (err.message || err));
       console.error(err);
     } finally {
       hideLoading();
@@ -24874,7 +25013,7 @@ const PrLocal = new PrLocalApp();
   }
 
   async function deleteLink(id) {
-    if (!window.confirm('このリンクを削除しますか？')) return;
+    if (!(await AppDialog.confirm('このリンクを削除しますか？', { danger: true }))) return;
     showLoading('削除中...');
     try {
       const result = await postAction({ action: 'linkDelete', password: adminPassword, id: id });
@@ -24882,7 +25021,7 @@ const PrLocal = new PrLocalApp();
       allLinks = allLinks.filter(function (l) { return String(l.id) !== String(id); });
       renderLinksList();
     } catch (err) {
-      window.alert('削除に失敗しました: ' + (err.message || err));
+      await AppDialog.alert('削除に失敗しました: ' + (err.message || err));
       console.error(err);
     } finally {
       hideLoading();
@@ -25033,7 +25172,7 @@ const PrLocal = new PrLocalApp();
       } catch (err) {
         allLinks = prev;
         renderLinksList();
-        window.alert('並べ替えの保存に失敗しました: ' + (err.message || err));
+        await AppDialog.alert('並べ替えの保存に失敗しました: ' + (err.message || err));
         console.error(err);
       }
     });
