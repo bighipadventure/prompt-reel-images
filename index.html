@@ -882,6 +882,8 @@
   }
   .loading-overlay.open{ display:flex; }
   #importLock{ z-index: 300; }
+  .detail-loading{ display:inline-flex; align-items:center; gap:8px; color: var(--ink-dim); }
+  .detail-loading .spinner{ width:14px; height:14px; border-width:2px; }
   .spinner{
     width: 36px; height: 36px; border-radius: 50%;
     border: 3px solid var(--line); border-top-color: var(--accent);
@@ -12345,13 +12347,26 @@ const PrLocal = new PrLocalApp();
     playVideoInHighQuality(fileId);
   }
 
+  // ===== DETAIL PRIORITY LOADING =====
+  const DETAIL_LOADING = {
+    text: '読み込み中...',
+    failedText: '読み込めませんでした。作品を開き直してください。',
+    retryCount: 2,
+    retryDelayMs: 1200
+  };
+
+  function detailLoadingHtml() {
+    return '<span class="detail-loading"><span class="spinner"></span>' + escapeHtml(DETAIL_LOADING.text) + '</span>';
+  }
+
   function openImageDetail(idOrShareId, varIdx) {
     const openSeq = ++detailOpenSeq;
     const local = findLocalPost(idOrShareId);
     if (local) {
+      const isPartial = local.partial === true && !detailFetchedIds[local.id];
       openModal(local);
       selectDetailVariant(varIdx);
-      if (!restStageLoaded && !detailFetchedIds[local.id]) backfillDetail(idOrShareId, local.id);
+      if (isPartial || (!restStageLoaded && !detailFetchedIds[local.id])) backfillDetail(idOrShareId, local.id, isPartial);
       return;
     }
     // ローカルに無い(未読み込みの子・共有URL等)のみ、取得してから開く
@@ -12426,10 +12441,27 @@ const PrLocal = new PrLocalApp();
     setTimeout(releaseLock, DETAIL_HEIGHT_LOCK_MAX_MS);
   }
 
-  async function backfillDetail(idOrShareId, postId) {
+  async function fetchPostDetailWithRetry(idOrShareId) {
+    let lastError = null;
+    for (let i = 0; i <= DETAIL_LOADING.retryCount; i++) {
+      if (i > 0) await new Promise(function (res) { setTimeout(res, DETAIL_LOADING.retryDelayMs); });
+      try {
+        return await fetchPostDetail(idOrShareId);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError;
+  }
+
+  function isDetailStillOpen(postId) {
+    return openDetailPostId === postId && modalOverlay.classList.contains('open');
+  }
+
+  async function backfillDetail(idOrShareId, postId, mustRender) {
     try {
-      const data = await fetchPostDetail(idOrShareId); // 背後取得(全画面スピナーは出さない)
-      if (!data || !data.post) return;
+      const data = await (mustRender ? fetchPostDetailWithRetry(idOrShareId) : fetchPostDetail(idOrShareId)); // 背後取得(全画面スピナーは出さない)
+      if (!data || !data.post) throw new Error('detail not found');
       const changed = detailDataChanged(data);
       mergePostIntoLocalState(data.post);
       (data.related || []).forEach(mergePostIntoLocalState);
@@ -12439,11 +12471,14 @@ const PrLocal = new PrLocalApp();
       rebuildDerivedArraysFromPosts();
       detailFetchedIds[data.post.id] = true;
       // まだ同じ投稿を開いていれば、コメント・関連を反映して描き直す(スクロール位置は保持)
-      if (changed && openDetailPostId === postId && modalOverlay.classList.contains('open') && !isDetailVideoPlaying()) {
+      if (isDetailStillOpen(postId) && (mustRender || (changed && !isDetailVideoPlaying()))) {
         rerenderOpenDetail(findLocalPost(postId) || data.post);
       }
     } catch (err) {
       console.error('詳細の背後補完に失敗:', err);
+      if (mustRender && isDetailStillOpen(postId)) {
+        modalBody.querySelectorAll('.detail-loading').forEach(function (el) { el.textContent = DETAIL_LOADING.failedText; });
+      }
     }
   }
 
@@ -14922,7 +14957,7 @@ const PrLocal = new PrLocalApp();
       (p.type === 'novel' ? '' :
       '<div class="detail-block">' +
         '<div class="block-head"><div class="label">プロンプト</div><button class="btn-ja" type="button" title="日本語訳の登録がある単語を日本語で表示します(コピーは元の表記のまま)">日本語訳</button><button class="btn-copy" type="button" data-copy="prompt">コピー</button></div>' +
-        '<div class="value" id="detailPromptValue">' + (imageSet[0].prompt ? promptWordsHtml(imageSet[0].prompt) : '(入力なし)') + '</div>' +
+        '<div class="value" id="detailPromptValue">' + (imageSet[0].prompt ? promptWordsHtml(imageSet[0].prompt) : (p.partial === true ? detailLoadingHtml() : '(入力なし)')) + '</div>' +
       '</div>' +
       '<div class="detail-block" id="detailNegativeBlock"' + (hasText(imageSet[0].negativePrompt) ? '' : ' style="display:none;"') + '>' +
         '<div class="block-head"><div class="label">ネガティブプロンプト</div><button class="btn-ja" type="button" title="日本語訳の登録がある単語を日本語で表示します(コピーは元の表記のまま)">日本語訳</button><button class="btn-copy" type="button" data-copy="negativePrompt">コピー</button></div>' +
