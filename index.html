@@ -9321,6 +9321,54 @@ const PrLocal = new PrLocalApp();
     margin: 8
   };
 
+  /* ===== 作品一覧データの窓口(PostStore) =====
+     読み込んだ全投稿と、種類ごとの一覧(画像・プロンプト例・モデル・リクエスト・修正依頼・動画・ノベル)は、ここだけが持つ。
+     ほかの機能(一覧表示・詳細モーダル・検索・投稿処理など)は、下の関数を通して読み書きする。
+       読む:   PostStore.all() / images() / prompts() / models() / requests() / fixes() / videos() / novels()
+       書く:   replaceAll(list) … 読み込んだ一覧に差し替える(種類ごとの一覧は rebuildLists() で作り直す)
+               upsert(post)     … 1件を追加、または同じ id のものと置き換える
+               remove(id)       … 1件を外す
+               rebuildLists()   … 全投稿から種類ごとの一覧を作り直す
+     返す配列はコピーせずにそのまま渡す(PostListIndex が配列そのものを目印に索引を覚えるため)。
+     呼び出し側は配列を並べ替えたり足し引きしたりせず、書き換えは上の関数で行う。
+     _開発用/tests/test_pr_boundaries.py が、ほかのファイルから中身を直接触っていないことを確かめる。 */
+  const PostStore = (function () {
+    let all = [];
+    let lists = { image: [], prompt: [], model: [], request: [], fix: [], video: [], novel: [] };
+
+    function isImage(p) {
+      return (p.type || 'image') !== 'prompt' && p.type !== 'request' && p.type !== 'fix' && p.type !== 'video' && p.type !== 'novel' && p.type !== 'model';
+    }
+    function ofType(type) {
+      return all.filter(function (p) { return p.type === type; });
+    }
+
+    return {
+      all: function () { return all; },
+      images: function () { return lists.image; },
+      prompts: function () { return lists.prompt; },
+      models: function () { return lists.model; },
+      requests: function () { return lists.request; },
+      fixes: function () { return lists.fix; },
+      videos: function () { return lists.video; },
+      novels: function () { return lists.novel; },
+
+      replaceAll: function (list) { all = list; },
+      upsert: function (post) {
+        const idx = all.findIndex(function (x) { return String(x.id) === String(post.id); });
+        if (idx === -1) all.push(post); else all[idx] = post;
+      },
+      remove: function (id) {
+        all = all.filter(function (x) { return String(x.id) !== String(id); });
+      },
+      rebuildLists: function () {
+        lists = {
+          image: all.filter(isImage), prompt: ofType('prompt'), model: ofType('model'), request: ofType('request'),
+          fix: ofType('fix'), video: ofType('video'), novel: ofType('novel'),
+        };
+      },
+    };
+  })();
   // ===== IMAGE LOADER SETTINGS =====
   const IMAGE_LOADING_TEXT = '読み込み中...';
   const IMAGE_FINAL_RETRY = 3;
@@ -9470,7 +9518,7 @@ const PrLocal = new PrLocalApp();
     const key = String(checkpoint || '').trim().toLowerCase();
     if (!key) return '';
     const counts = {};
-    posts.forEach(function (p) {
+    PostStore.all().forEach(function (p) {
       const holders = [p].concat(p.variants || []);
       holders.forEach(function (h) {
         const s = h && h.settings;
@@ -9538,14 +9586,6 @@ const PrLocal = new PrLocalApp();
     if (el === modalOverlay) { modalOverlay.classList.remove('has-post-nav'); hideModalNav(); lockPageScrollbar(); }
   }
 
-  let posts = [];
-  let imagePosts = [];
-  let promptPosts = [];
-  let requestPosts = [];
-  let fixPosts = [];
-  let videoPosts = [];
-  let novelPosts = [];
-  let modelPosts = [];
   let allComments = [];
   let allBoard = [];
   let allAnnounce = [];
@@ -9703,7 +9743,7 @@ const PrLocal = new PrLocalApp();
   const JA_NUMERIC_COLLATOR = new Intl.Collator('ja', { numeric: true });
 
   function childrenOf(p) {
-    return postListIndex.group(imagePosts, 'parentId', p.id);
+    return postListIndex.group(PostStore.images(), 'parentId', p.id);
   }
   function childCountOf(p) {
     return childrenOf(p).length;
@@ -9834,7 +9874,7 @@ const PrLocal = new PrLocalApp();
   async function toggleResearch(id) {
     if (!adminMode) return;
     id = String(id);
-    const post = posts.find(function (x) { return String(x.id) === id; });
+    const post = PostStore.all().find(function (x) { return String(x.id) === id; });
     if (!post) return;
     const next = !post.research;
     // 画面には即座に反映し、保存は裏で行う(押すたびに待たされないように)。
@@ -9875,7 +9915,7 @@ const PrLocal = new PrLocalApp();
   }
   function findAnyPostById(id) {
     id = String(id);
-    return imagePosts.concat(promptPosts, requestPosts, fixPosts, videoPosts, modelPosts).find(function (p) { return String(p.id) === id; }) || null;
+    return PostStore.images().concat(PostStore.prompts(), PostStore.requests(), PostStore.fixes(), PostStore.videos(), PostStore.models()).find(function (p) { return String(p.id) === id; }) || null;
   }
 
   let boardVotes = {};
@@ -10130,7 +10170,7 @@ const PrLocal = new PrLocalApp();
   /* 以前は "Lora hashes" というキーのまま保存していたため、専用欄(loraHashes)と
      未知キーの両方が生成設定に並んで重複していた。読み込み時に寄せて解消する。 */
   function normalizeLegacySettingKeys() {
-    posts.forEach(function (p) {
+    PostStore.all().forEach(function (p) {
       const s = p && p.settings;
       if (!s || typeof s !== 'object') return;
       if (s['Lora hashes'] !== undefined) {
@@ -10145,7 +10185,7 @@ const PrLocal = new PrLocalApp();
     const base = allKnownSettingKeys();
     const set = {};
     dynamicSettingKeys.forEach(function (k) { set[k] = true; });
-    posts.forEach(function (p) {
+    PostStore.all().forEach(function (p) {
       if (p.type === 'model') return;
       if (p.settings) Object.keys(p.settings).forEach(function (k) {
         if (base.indexOf(k) === -1 && String(p.settings[k]) !== '') set[k] = true;
@@ -10486,7 +10526,7 @@ const PrLocal = new PrLocalApp();
     const seed = src.seed === null || src.seed === undefined ? '' : String(src.seed).trim();
     const collect = function (loose) {
       const hits = [];
-      imagePosts.forEach(function (p) {
+      PostStore.images().forEach(function (p) {
         const slots = [{ prompt: p.prompt, settings: p.settings }].concat(p.variants || []);
         const ok = slots.some(function (sl) {
           if (normalizeSourcePrompt(sl.prompt) !== prompt) return false;
@@ -10494,7 +10534,7 @@ const PrLocal = new PrLocalApp();
           return loose ? (!postSeed || !seed) : (!!seed && postSeed === seed);
         });
         if (!ok) return;
-        const parent = p.parentId ? imagePosts.find(function (x) { return String(x.id) === String(p.parentId); }) : p;
+        const parent = p.parentId ? PostStore.images().find(function (x) { return String(x.id) === String(p.parentId); }) : p;
         if (parent && !parent.parentId && hits.indexOf(parent) === -1) hits.push(parent);
       });
       hits.sort(function (a, b) { return String(b.timestamp).localeCompare(String(a.timestamp)); });
@@ -12090,17 +12130,11 @@ const PrLocal = new PrLocalApp();
   }
 
   function rebuildDerivedArraysFromPosts() {
-    imagePosts = posts.filter(function (p) { return (p.type || 'image') !== 'prompt' && p.type !== 'request' && p.type !== 'fix' && p.type !== 'video' && p.type !== 'novel' && p.type !== 'model'; });
-    promptPosts = posts.filter(function (p) { return p.type === 'prompt'; });
-    modelPosts = posts.filter(function (p) { return p.type === 'model'; });
-    requestPosts = posts.filter(function (p) { return p.type === 'request'; });
-    fixPosts = posts.filter(function (p) { return p.type === 'fix'; });
-    videoPosts = posts.filter(function (p) { return p.type === 'video'; });
-    novelPosts = posts.filter(function (p) { return p.type === 'novel'; });
+    PostStore.rebuildLists();
   }
 
   function findLocalPost(idOrShareId) {
-    return posts.find(function (p) { return String(p.id) === String(idOrShareId) || String(p.shareId) === String(idOrShareId); });
+    return PostStore.all().find(function (p) { return String(p.id) === String(idOrShareId) || String(p.shareId) === String(idOrShareId); });
   }
 
   // プロンプト例・リクエスト・修正依頼・データバンク・掲示板は stage=rest(背後読み込み)が
@@ -12121,8 +12155,7 @@ const PrLocal = new PrLocalApp();
 
   function mergePostIntoLocalState(post) {
     if (!post) return;
-    const idx = posts.findIndex(function (x) { return String(x.id) === String(post.id); });
-    if (idx === -1) posts.push(post); else posts[idx] = post;
+    PostStore.upsert(post);
   }
 
   // 段階読み込み(stage=rest)が終わるまでの間、個別に投稿を開いたときに
@@ -12624,7 +12657,7 @@ const PrLocal = new PrLocalApp();
   // 第1段階: 親の画像投稿だけを取得して一覧を表示し、その時点で読み込み中表示を解除する。
   // stage=parents のレスポンスをローカル状態へ反映する共通処理
   function applyParentsData(data) {
-    posts = data.posts || [];
+    PostStore.replaceAll(data.posts || []);
     browseDirty = true;
     options = Object.assign({}, DEFAULT_OPTIONS, data.options || {});
     if (data.announce) { allAnnounce = data.announce; renderAnnounceBar(); }
@@ -12658,13 +12691,13 @@ const PrLocal = new PrLocalApp();
   const BOARD_READ_KEY = 'pr_board_read';
   const BOARD_UNREAD_PREFIX = '未読 ＋';
   const NOTIFY_TABS = [
-    { tab: 'browse',        opt: 'notifyBrowse',  list: function () { return imagePosts; } },
-    { tab: 'videoBrowse',   opt: 'notifyVideo',   list: function () { return videoPosts; } },
-    { tab: 'novelBrowse',   opt: 'notifyNovel',   list: function () { return novelPosts; } },
-    { tab: 'promptBrowse',  opt: 'notifyPrompt',  list: function () { return promptPosts; } },
-    { tab: 'modelBrowse',   opt: 'notifyModel',   list: function () { return modelPosts; } },
-    { tab: 'requestBrowse', opt: 'notifyRequest', list: function () { return requestPosts; } },
-    { tab: 'fixBrowse',     opt: 'notifyFix',     list: function () { return fixPosts; } },
+    { tab: 'browse',        opt: 'notifyBrowse',  list: function () { return PostStore.images(); } },
+    { tab: 'videoBrowse',   opt: 'notifyVideo',   list: function () { return PostStore.videos(); } },
+    { tab: 'novelBrowse',   opt: 'notifyNovel',   list: function () { return PostStore.novels(); } },
+    { tab: 'promptBrowse',  opt: 'notifyPrompt',  list: function () { return PostStore.prompts(); } },
+    { tab: 'modelBrowse',   opt: 'notifyModel',   list: function () { return PostStore.models(); } },
+    { tab: 'requestBrowse', opt: 'notifyRequest', list: function () { return PostStore.requests(); } },
+    { tab: 'fixBrowse',     opt: 'notifyFix',     list: function () { return PostStore.fixes(); } },
     { tab: 'board',         opt: 'notifyBoard',   list: function () { return allBoard; } }
   ];
   const NOTIFY_PARENTS_STAGE_TABS = ['browse'];
@@ -13029,7 +13062,7 @@ const PrLocal = new PrLocalApp();
 
   function uniqueFieldValues(getter) {
     const set = new Set();
-    posts.forEach(function (p) {
+    PostStore.all().forEach(function (p) {
       const v = getter(p);
       if (v !== undefined && v !== null && String(v).trim() !== '') set.add(String(v));
     });
@@ -13051,7 +13084,7 @@ const PrLocal = new PrLocalApp();
       const wantVideo = f.id.indexOf('vset_') === 0;
       const multi = (f.key === 'loras');
       const set = new Set();
-      posts.forEach(function (p) {
+      PostStore.all().forEach(function (p) {
         const isVideo = p.type === 'video';
         if (isVideo !== wantVideo) return;
         if (multi) {
@@ -13632,7 +13665,7 @@ const PrLocal = new PrLocalApp();
 
   function allUniqueTags() {
     const set = new Set();
-    posts.forEach(function (p) { (p.tags || []).forEach(function (t) { set.add(t); }); });
+    PostStore.all().forEach(function (p) { (p.tags || []).forEach(function (t) { set.add(t); }); });
     return sortJa(Array.from(set));
   }
 
@@ -13642,10 +13675,10 @@ const PrLocal = new PrLocalApp();
     (arr || []).forEach(function (p) { (p.tags || []).forEach(function (t) { set.add(t); }); });
     return sortJa(Array.from(set));
   }
-  function browseTagPool() { return tagsOfPosts(visiblePosts(imagePosts.slice())); }
-  function videoTagPool() { return tagsOfPosts(visiblePosts(videoPosts.slice())); }
-  function novelTagPool() { return tagsOfPosts(visiblePosts(novelPosts.slice())); }
-  function promptTagPool() { return tagsOfPosts(promptPosts); }
+  function browseTagPool() { return tagsOfPosts(visiblePosts(PostStore.images().slice())); }
+  function videoTagPool() { return tagsOfPosts(visiblePosts(PostStore.videos().slice())); }
+  function novelTagPool() { return tagsOfPosts(visiblePosts(PostStore.novels().slice())); }
+  function promptTagPool() { return tagsOfPosts(PostStore.prompts()); }
 
   function allUniquePromptTags() {
     return promptTagPool();
@@ -14253,7 +14286,7 @@ const PrLocal = new PrLocalApp();
       if (editing) cancelAdminEdit(false); else { resetImageForm(); finishStillmotionImport(); }
 
       await reloadAllPosts();
-      const posted = posts.find(function (p) { return String(p.id) === String(targetId); });
+      const posted = PostStore.all().find(function (p) { return String(p.id) === String(targetId); });
       const destTab = posted && posted.type === 'fix' ? 'fixBrowse'
         : (posted && posted.type === 'video' ? 'videoBrowse'
         : (posted && posted.type === 'novel' ? 'novelBrowse' : 'browse'));
@@ -14261,8 +14294,8 @@ const PrLocal = new PrLocalApp();
       if (posted) openModal(posted);
       if (editing) {
         if (destTab === 'browse') restoreBrowseScrollTo(editReturnScrollY);
-        else if (destTab === 'videoBrowse') restoreScrollPaginated(editReturnScrollY, function () { return vBrowseShown < vBrowseFiltered.length; }, appendVideoPage);
-        else if (destTab === 'novelBrowse') restoreScrollPaginated(editReturnScrollY, function () { return nBrowseShown < nBrowseFiltered.length; }, appendNovelPage);
+        else if (destTab === 'videoBrowse') restoreVideoScrollTo(editReturnScrollY);
+        else if (destTab === 'novelBrowse') restoreNovelScrollTo(editReturnScrollY);
         else if (destTab === 'fixBrowse') window.scrollTo(0, editReturnScrollY);
       }
     } catch (err) {
@@ -14552,9 +14585,9 @@ const PrLocal = new PrLocalApp();
     // 子作品(差分)は通常は隠す。ただし★を付けたものは「研究作品」で必ず見返せるよう
     // いったん母集団に含めておき(件数を正しく数えるため)、後段で研究作品以外から除く。
     let base = showChildren
-      ? imagePosts.slice()
-      : imagePosts.filter(function (p) { return !p.parentId || isResearchPost(p); });
-    if (showFixWorks && options.fixRequest) base = base.concat(fixPosts.slice());
+      ? PostStore.images().slice()
+      : PostStore.images().filter(function (p) { return !p.parentId || isResearchPost(p); });
+    if (showFixWorks && options.fixRequest) base = base.concat(PostStore.fixes().slice());
     base = visiblePosts(base);
     let filtered = base.filter(passesTagFilter);
 
@@ -14596,9 +14629,7 @@ const PrLocal = new PrLocalApp();
     }
 
     const thumbSize = viewMode === 'panel' ? 'w640' : 'w320';
-    browseFiltered = filtered;
-    browseThumbSize = thumbSize;
-    browseShown = 0;
+    setBrowseResults(filtered, thumbSize);
     list.innerHTML = '';
     appendBrowsePage();
     ensureBrowseFilled();
@@ -14618,6 +14649,17 @@ const PrLocal = new PrLocalApp();
   let browseDirty = true;      // データ/フィルタ変更で true。タブ切替時の再描画要否判定に使う
   let browseScrollY = 0;       // 画像一覧タブのスクロール位置(タブ切替をまたいで保持)
   let editReturnScrollY = 0;   // 編集ボタンを押した時点のスクロール位置(保存後にそこへ戻す)
+
+  /* 画像一覧の絞り込み結果の窓口。並びと表示済みの件数はこのファイルだけが持つ。
+       setBrowseResults(list, thumbSize) … 絞り込んだ結果で先頭から表示し直す準備をする(描画は appendBrowsePage)
+       browseResults()                   … いまの並び(詳細モーダルの前後移動が使う)
+       restoreBrowseScrollTo(y)          … 必要なページを足してから、そのスクロール位置へ戻す */
+  function setBrowseResults(list, thumbSize) {
+    browseFiltered = list;
+    browseThumbSize = thumbSize;
+    browseShown = 0;
+  }
+  function browseResults() { return browseFiltered; }
 
   function appendBrowsePage() {
     const slice = browseFiltered.slice(browseShown, browseShown + BROWSE_PAGE);
@@ -14736,7 +14778,7 @@ const PrLocal = new PrLocalApp();
     if (fixRequestIdsOf(p).length) s += '<span class="row-link-badge lb-fix">修正依頼回答</span>';
     if (p.parentId) s += '<span class="row-link-badge lb-parent">親作品あり</span>';
     if (options.video && p.type !== 'video') {
-      const vc = videoPosts.filter(function (v) { return String(v.videoSourceId) === String(p.id); }).length;
+      const vc = PostStore.videos().filter(function (v) { return String(v.videoSourceId) === String(p.id); }).length;
       if (vc) s += '<span class="row-link-badge lb-video">動画 ' + vc + '件</span>';
     }
     // 動画側にも「元になった画像がある」ことを示すバッジを出す(従来は画像側だけだった)
@@ -14923,7 +14965,7 @@ const PrLocal = new PrLocalApp();
 
     const baseIds = basePromptIdsOf(p);
     const baseList = baseIds
-      .map(function (id) { return postListIndex.find(promptPosts, id); })
+      .map(function (id) { return postListIndex.find(PostStore.prompts(), id); })
       .filter(Boolean);
     baseList.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     // 他の紐づけ(参考にした投稿作品/関連ノベル等)と同じく、詳細の下にカード一覧としてぶら下げる
@@ -14934,7 +14976,7 @@ const PrLocal = new PrLocalApp();
       : '';
 
     const usedModels = modelIdsOf(p)
-      .map(function (id) { return postListIndex.find(modelPosts, id); })
+      .map(function (id) { return postListIndex.find(PostStore.models(), id); })
       .filter(Boolean);
     const usedDl = [];
     if (options.model) {
@@ -14972,7 +15014,7 @@ const PrLocal = new PrLocalApp();
           '<div class="list" id="usedModelWorks">' + usedModelRows + '</div>';
 
     const parent = p.parentId
-      ? postListIndex.find(imagePosts, p.parentId)
+      ? postListIndex.find(PostStore.images(), p.parentId)
       : null;
     // 他の紐づけ(参考にした投稿作品 等)と同じく、詳細の下にカード一覧としてぶら下げる
     const parentBlock = parent
@@ -14981,7 +15023,7 @@ const PrLocal = new PrLocalApp();
       : '';
 
     const reference = p.refId
-      ? postListIndex.find(imagePosts, p.refId)
+      ? postListIndex.find(PostStore.images(), p.refId)
       : null;
     const referenceSourceBlock = reference
       ? '<div class="linked-works-head">参考にした投稿作品</div>' +
@@ -14989,7 +15031,7 @@ const PrLocal = new PrLocalApp();
       : '';
 
     const videoSource = (p.type === 'video' && p.videoSourceId)
-      ? postListIndex.find(imagePosts, p.videoSourceId)
+      ? postListIndex.find(PostStore.images(), p.videoSourceId)
       : null;
     const videoSourceBlock = videoSource
       ? '<div class="linked-works-head">動画の元になった画像作品</div>' +
@@ -14997,21 +15039,21 @@ const PrLocal = new PrLocalApp();
       : '';
 
     const request = p.requestId
-      ? postListIndex.find(requestPosts, p.requestId)
+      ? postListIndex.find(PostStore.requests(), p.requestId)
       : null;
     const requestBlock = request
       ? '<div class="linked-works-head">応えたリクエスト</div>' +
         '<div class="list" id="answeredRequestWork">' + requestRowHtml(request, { counts: false }) + '</div>'
       : '';
 
-    const children = postListIndex.group(imagePosts, 'parentId', p.id);
+    const children = postListIndex.group(PostStore.images(), 'parentId', p.id);
     children.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     const childrenBlock = children.length
       ? '<div class="linked-works-head">この作品のバリエーション(' + children.length + '件)</div>' +
         '<div class="list" id="childWorks">' + children.map(function (ip) { return imageRowHtml(ip, 'w320', { counts: false }); }).join('') + '</div>'
       : '';
 
-    const sourceVideos = postListIndex.group(videoPosts, 'videoSourceId', p.id);
+    const sourceVideos = postListIndex.group(PostStore.videos(), 'videoSourceId', p.id);
     sourceVideos.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     const sourceVideosBlock = (options.video && sourceVideos.length)
       ? '<div class="linked-works-head">この画像を元にした動画(' + sourceVideos.length + '件)</div>' +
@@ -15026,7 +15068,7 @@ const PrLocal = new PrLocalApp();
         '<div class="list" id="linkedNovelWorks">' + linkedNovels.map(function (nv) { return imageRowHtml(nv, 'w320', { counts: false }); }).join('') + '</div>'
       : '';
 
-    const referencedBy = postListIndex.group(imagePosts, 'refId', p.id);
+    const referencedBy = postListIndex.group(PostStore.images(), 'refId', p.id);
     referencedBy.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     const referencedByBlock = referencedBy.length
       ? '<div class="linked-works-head">この作品を参考にした投稿(' + referencedBy.length + '件)</div>' +
@@ -15035,7 +15077,7 @@ const PrLocal = new PrLocalApp();
 
     // この画像が対応している修正依頼(画像投稿)へのリンク
     const fixList = fixRequestIdsOf(p)
-      .map(function (id) { return postListIndex.find(fixPosts, id); })
+      .map(function (id) { return postListIndex.find(PostStore.fixes(), id); })
       .filter(Boolean);
     const fixLinksBlock = (options.fixRequest && fixList.length)
       ? '<div class="linked-works-head">対応した修正依頼(' + fixList.length + '件)</div>' +
@@ -15048,7 +15090,7 @@ const PrLocal = new PrLocalApp();
       : '';
     let fixAnswersBlock = '';
     if (p.type === 'fix') {
-      const answers = imagePosts.filter(function (ip) { return fixRequestIdsOf(ip).indexOf(String(p.id)) !== -1 && !ip.parentId; });
+      const answers = PostStore.images().filter(function (ip) { return fixRequestIdsOf(ip).indexOf(String(p.id)) !== -1 && !ip.parentId; });
       answers.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
       fixAnswersBlock = '<div class="linked-works-head">この修正依頼に対応して投稿された作品(' + answers.length + '件)</div>' +
         (answers.length
@@ -15340,10 +15382,10 @@ const PrLocal = new PrLocalApp();
     var pb = document.getElementById('modalNavPrev');
     var nb = document.getElementById('modalNavNext');
     if (!pb || !nb || !p) return;
-    var listArr = (p.type === 'video') ? vBrowseFiltered : browseFiltered;
+    var listArr = (p.type === 'video') ? videoBrowseResults() : browseResults();
     var idx = (listArr && listArr.length) ? listArr.findIndex(function (x) { return String(x.id) === String(p.id); }) : -1;
     if (idx === -1) {
-      var other = (p.type === 'video') ? browseFiltered : vBrowseFiltered;
+      var other = (p.type === 'video') ? browseResults() : videoBrowseResults();
       if (other && other.length) {
         var j = other.findIndex(function (x) { return String(x.id) === String(p.id); });
         if (j !== -1) { listArr = other; idx = j; }
@@ -15581,7 +15623,7 @@ const PrLocal = new PrLocalApp();
     if (!base.tags.size && !base.words.size) return [];
     const selfId = String(p.id);
     const parentId = p.parentId ? String(p.parentId) : '';
-    const candidates = visiblePosts(imagePosts.concat(options.video ? videoPosts : []));
+    const candidates = visiblePosts(PostStore.images().concat(options.video ? PostStore.videos() : []));
     return candidates
       .filter(function (ip) {
         const id = String(ip.id);
@@ -15617,7 +15659,7 @@ const PrLocal = new PrLocalApp();
     if (fullImageVariants) fullImageVariants.innerHTML = '';
   }
   function currentFullImagePost() {
-    return posts.find(function (p) { return String(p.id) === String(fullImageOverlay.dataset.id); });
+    return PostStore.all().find(function (p) { return String(p.id) === String(fullImageOverlay.dataset.id); });
   }
 
   document.getElementById('fullImageCloseBtn').addEventListener('click', closeFullImageModal);
@@ -15664,7 +15706,7 @@ const PrLocal = new PrLocalApp();
   ];
 
   function likedPostList() {
-    return posts.filter(function (p) {
+    return PostStore.all().filter(function (p) {
       if (!likedPosts[p.id]) return false;
       if (isHiddenByDislike(p)) return false;
       return true;
@@ -15872,7 +15914,7 @@ const PrLocal = new PrLocalApp();
   }
 
   function countTargetOf(id) {
-    return dlModelPosts[id] || posts.find(function (x) { return String(x.id) === String(id); });
+    return dlModelPosts[id] || PostStore.all().find(function (x) { return String(x.id) === String(id); });
   }
 
   function updateCountUI(id) {
@@ -16002,6 +16044,11 @@ const PrLocal = new PrLocalApp();
   }
 
   let vBrowseFiltered = [];
+  // 動画一覧の絞り込み結果の窓口(並びと表示済みの件数はこのファイルだけが持つ)
+  function videoBrowseResults() { return vBrowseFiltered; }
+  function restoreVideoScrollTo(targetY) {
+    restoreScrollPaginated(targetY, function () { return vBrowseShown < vBrowseFiltered.length; }, appendVideoPage);
+  }
   let vBrowseThumbSize = 'w320';
   let vBrowseShown = 0;
   let vBrowseObserver = null;
@@ -16012,7 +16059,7 @@ const PrLocal = new PrLocalApp();
       videoEmptyEl.style.display = 'none';
       return;
     }
-    let filtered = visiblePosts(videoPosts.slice()).filter(vPassesTagFilter);
+    let filtered = visiblePosts(PostStore.videos().slice()).filter(vPassesTagFilter);
 
     const fAuthor = document.getElementById('vFilterAuthor').value.trim().toLowerCase();
     const fModel = document.getElementById('vFilterModel').value.trim().toLowerCase();
@@ -16287,7 +16334,7 @@ const PrLocal = new PrLocalApp();
   }
   // この作品を「参考にした投稿作品」として紐づけているノベルゲーム
   function novelsReferencing(id) {
-    return postListIndex.group(novelPosts, 'refId', id);
+    return postListIndex.group(PostStore.novels(), 'refId', id);
   }
   // 再生用: 全シーンの会話行を1本の配列へ展開する(背景は直近のシーンのものを引き継ぐ)
   function novelStepsOf(scenario) {
@@ -17386,6 +17433,10 @@ const PrLocal = new PrLocalApp();
   }
 
   let nBrowseFiltered = [];
+  // ノベル一覧の絞り込み結果の窓口(並びと表示済みの件数はこのファイルだけが持つ)
+  function restoreNovelScrollTo(targetY) {
+    restoreScrollPaginated(targetY, function () { return nBrowseShown < nBrowseFiltered.length; }, appendNovelPage);
+  }
   let nBrowseThumbSize = 'w320';
   let nBrowseShown = 0;
   let nBrowseObserver = null;
@@ -17396,7 +17447,7 @@ const PrLocal = new PrLocalApp();
       novelEmptyEl.style.display = 'none';
       return;
     }
-    let filtered = visiblePosts(novelPosts.slice()).filter(nPassesTagFilter);
+    let filtered = visiblePosts(PostStore.novels().slice()).filter(nPassesTagFilter);
 
     const keywords = parseKeywords(document.getElementById('nFilterKeyword').value);
     filtered = filtered.filter(function (p) {
@@ -18090,7 +18141,7 @@ const PrLocal = new PrLocalApp();
 
   function syncNovelRefImages(opts) {
     opts = opts || {};
-    const p = selectedReferenceId ? imagePosts.find(function (x) { return String(x.id) === String(selectedReferenceId); }) : null;
+    const p = selectedReferenceId ? PostStore.images().find(function (x) { return String(x.id) === String(selectedReferenceId); }) : null;
     novelRefImages = imagesOfPost(p);
     // 選択直後だけ、空のシーンへ自動で流し込む
     if (opts.autofill && novelRefImages.length) {
@@ -19596,7 +19647,7 @@ const PrLocal = new PrLocalApp();
 
       await reloadAllPosts();
       switchTab('promptBrowse');
-      const posted = promptPosts.find(function (p) { return String(p.id) === String(targetId); });
+      const posted = PostStore.prompts().find(function (p) { return String(p.id) === String(targetId); });
       if (posted) openPromptModal(posted);
       if (editing) window.scrollTo(0, editReturnScrollY);
     } catch (err) {
@@ -19657,7 +19708,7 @@ const PrLocal = new PrLocalApp();
     const el = document.getElementById('basePromptDisplay');
     if (!el) return;
     const items = selectedBasePromptIds
-      .map(function (id) { return promptPosts.find(function (x) { return String(x.id) === String(id); }); })
+      .map(function (id) { return PostStore.prompts().find(function (x) { return String(x.id) === String(id); }); })
       .filter(Boolean);
     if (!items.length) { el.innerHTML = ''; return; }
     el.innerHTML = items.map(function (p, i) {
@@ -19673,8 +19724,8 @@ const PrLocal = new PrLocalApp();
   }
   function renderBasePromptList(q) {
     q = (q || '').trim().toLowerCase();
-    basePromptEmptyEl.style.display = promptPosts.length ? 'none' : 'block';
-    const items = promptPosts.filter(function (p) {
+    basePromptEmptyEl.style.display = PostStore.prompts().length ? 'none' : 'block';
+    const items = PostStore.prompts().filter(function (p) {
       return pickerMatch(p, q, pickerKeywordMode('basePrompt'));
     });
     items.sort(function (a, b) { return compareWithKeys(a, b, basePromptSortKeys); });
@@ -19687,7 +19738,7 @@ const PrLocal = new PrLocalApp();
       const idx = selectedBasePromptIds.findIndex(function (x) { return String(x) === String(id); });
       if (idx === -1) {
         selectedBasePromptIds.push(id);
-        const bp = promptPosts.find(function (x) { return String(x.id) === String(id); });
+        const bp = PostStore.prompts().find(function (x) { return String(x.id) === String(id); });
         if (bp) {
           (bp.tags || []).forEach(function (t) { if (!selectedTags.includes(t)) selectedTags.push(t); });
           renderChips();
@@ -19726,7 +19777,7 @@ const PrLocal = new PrLocalApp();
     const el = document.getElementById('fixRequestDisplay');
     if (!el) return;
     const items = selectedFixRequestIds
-      .map(function (id) { return fixPosts.find(function (x) { return String(x.id) === String(id); }); })
+      .map(function (id) { return PostStore.fixes().find(function (x) { return String(x.id) === String(id); }); })
       .filter(Boolean);
     if (!items.length) { el.innerHTML = ''; return; }
     el.innerHTML = items.map(function (p, i) {
@@ -19742,8 +19793,8 @@ const PrLocal = new PrLocalApp();
   }
   function renderFixRequestList(q) {
     q = (q || '').trim().toLowerCase();
-    fixRequestEmptyEl.style.display = fixPosts.length ? 'none' : 'block';
-    const items = fixPosts.filter(function (p) {
+    fixRequestEmptyEl.style.display = PostStore.fixes().length ? 'none' : 'block';
+    const items = PostStore.fixes().filter(function (p) {
       return pickerMatch(p, q, pickerKeywordMode('fixRequest'));
     });
     items.sort(function (a, b) { return compareWithKeys(a, b, fixPickerSortKeys); });
@@ -19783,14 +19834,14 @@ const PrLocal = new PrLocalApp();
   function renderParentDisplay() {
     const el = document.getElementById('parentDisplay');
     if (!el) return;
-    const p = selectedParentId ? imagePosts.find(function (x) { return String(x.id) === String(selectedParentId); }) : null;
+    const p = selectedParentId ? PostStore.images().find(function (x) { return String(x.id) === String(selectedParentId); }) : null;
     if (!p) { el.innerHTML = ''; return; }
     el.innerHTML = '<span class="chip"><span class="chip-label">' + (p.title ? escapeHtml(p.title) : '(無題)') + '</span><button type="button" id="clearParentInline">×</button></span>';
     document.getElementById('clearParentInline').addEventListener('click', function () { selectedParentId = ''; renderParentDisplay(); });
   }
   function renderParentList(q) {
     q = (q || '').trim().toLowerCase();
-    const candidates = imagePosts.filter(function (p) {
+    const candidates = PostStore.images().filter(function (p) {
       return !p.parentId && (!adminEditingPost || String(p.id) !== String(adminEditingPost.id));
     });
     parentEmptyEl.style.display = candidates.length ? 'none' : 'block';
@@ -19804,7 +19855,7 @@ const PrLocal = new PrLocalApp();
     }).join('');
     wirePickerRows(parentListEl, function (id) {
       selectedParentId = id;
-      const parentPost = imagePosts.find(function (x) { return String(x.id) === String(id); });
+      const parentPost = PostStore.images().find(function (x) { return String(x.id) === String(id); });
       if (parentPost) {
         (parentPost.tags || []).forEach(function (t) { if (!selectedTags.includes(t)) selectedTags.push(t); });
         renderChips();
@@ -19839,7 +19890,7 @@ const PrLocal = new PrLocalApp();
   const referenceEmptyEl = document.getElementById('referenceEmpty');
 
   function renderReferenceDisplay() {
-    const p = selectedReferenceId ? imagePosts.find(function (x) { return String(x.id) === String(selectedReferenceId); }) : null;
+    const p = selectedReferenceId ? PostStore.images().find(function (x) { return String(x.id) === String(selectedReferenceId); }) : null;
     [['referenceDisplay', 'clearReferenceInline'], ['novelReferenceDisplay', 'clearNovelReferenceInline']].forEach(function (pair) {
       const el = document.getElementById(pair[0]);
       if (!el) return;
@@ -19855,7 +19906,7 @@ const PrLocal = new PrLocalApp();
   }
   function renderReferenceList(q) {
     q = (q || '').trim().toLowerCase();
-    const candidates = imagePosts.filter(function (p) {
+    const candidates = PostStore.images().filter(function (p) {
       return !p.parentId && (!adminEditingPost || String(p.id) !== String(adminEditingPost.id));
     });
     referenceEmptyEl.style.display = candidates.length ? 'none' : 'block';
@@ -19872,7 +19923,7 @@ const PrLocal = new PrLocalApp();
       renderReferenceDisplay();
       // 親作品を選んだときと同じく、タグとタイトルを引き継ぐ
       // (タイトルは自分で入力済みなら尊重して上書きしない)
-      const refPost = imagePosts.find(function (x) { return String(x.id) === String(id); });
+      const refPost = PostStore.images().find(function (x) { return String(x.id) === String(id); });
       if (refPost) {
         (refPost.tags || []).forEach(function (t) { if (!selectedTags.includes(t)) selectedTags.push(t); });
         renderChips();
@@ -19912,7 +19963,7 @@ const PrLocal = new PrLocalApp();
   let videoSourceSortKeys = [{ field: 'date', dir: 'desc' }];
 
   function renderVideoSourceDisplay() {
-    const p = selectedVideoSourceId ? imagePosts.find(function (x) { return String(x.id) === String(selectedVideoSourceId); }) : null;
+    const p = selectedVideoSourceId ? PostStore.images().find(function (x) { return String(x.id) === String(selectedVideoSourceId); }) : null;
     // フォーム内と見出し行の2箇所を同時に更新する
     [['videoSourceDisplay', 'clearVideoSourceInline'], ['videoSourceDisplayHead', 'clearVideoSourceHead']].forEach(function (pair) {
       const el = document.getElementById(pair[0]);
@@ -19925,7 +19976,7 @@ const PrLocal = new PrLocalApp();
   }
   function renderVideoSourceList(q) {
     q = (q || '').trim().toLowerCase();
-    const candidates = imagePosts.filter(function (p) {
+    const candidates = PostStore.images().filter(function (p) {
       return !p.parentId;
     });
     videoSourceEmptyEl.style.display = candidates.length ? 'none' : 'block';
@@ -19939,7 +19990,7 @@ const PrLocal = new PrLocalApp();
     }).join('');
     wirePickerRows(videoSourceListEl, function (id) {
       selectedVideoSourceId = id;
-      const srcPost = imagePosts.find(function (x) { return String(x.id) === String(id); });
+      const srcPost = PostStore.images().find(function (x) { return String(x.id) === String(id); });
       if (srcPost) {
         (srcPost.tags || []).forEach(function (t) { if (!selectedTags.includes(t)) selectedTags.push(t); });
         renderChips();
@@ -20099,7 +20150,7 @@ const PrLocal = new PrLocalApp();
 
       await reloadAllPosts();
       switchTab('requestBrowse');
-      const posted = requestPosts.find(function (p) { return String(p.id) === String(targetId); });
+      const posted = PostStore.requests().find(function (p) { return String(p.id) === String(targetId); });
       if (posted) openRequestModal(posted);
       if (editing) window.scrollTo(0, editReturnScrollY);
     } catch (err) {
@@ -20126,7 +20177,7 @@ const PrLocal = new PrLocalApp();
   function renderRequestDisplay() {
     const el = document.getElementById('requestDisplay');
     if (!el) return;
-    const p = selectedRequestId ? requestPosts.find(function (x) { return String(x.id) === String(selectedRequestId); }) : null;
+    const p = selectedRequestId ? PostStore.requests().find(function (x) { return String(x.id) === String(selectedRequestId); }) : null;
     if (!p) { el.innerHTML = ''; return; }
     el.innerHTML = '<span class="chip"><span class="chip-label">' + escapeHtml(requestLabel(p)) + '</span><button type="button" id="clearRequestInline">×</button></span>';
     document.getElementById('clearRequestInline').addEventListener('click', function () { selectedRequestId = ''; renderRequestDisplay(); });
@@ -20134,8 +20185,8 @@ const PrLocal = new PrLocalApp();
 
   function renderRequestPickerList(q) {
     q = (q || '').trim().toLowerCase();
-    requestPickerEmptyEl.style.display = requestPosts.length ? 'none' : 'block';
-    const items = requestPosts.filter(function (p) {
+    requestPickerEmptyEl.style.display = PostStore.requests().length ? 'none' : 'block';
+    const items = PostStore.requests().filter(function (p) {
       return pickerMatch(p, q, pickerKeywordMode('request'));
     });
     items.sort(function (a, b) { return compareWithKeys(a, b, requestSortKeys); });
@@ -20218,7 +20269,7 @@ const PrLocal = new PrLocalApp();
   });
 
   function requestAnswerCount(p) {
-    return imagePosts.filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; }).length;
+    return PostStore.images().filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; }).length;
   }
 
   // 紐づく作品が無く実サムネイルが用意できないとき用の、黒地に白文字の仮サムネイル。
@@ -20234,7 +20285,7 @@ const PrLocal = new PrLocalApp();
     const refCount = (p.referenceImages || []).length;
     const refMeta = refCount ? '<span>参考資料 ' + refCount + '枚</span>' : '';
     // この依頼に応えて投稿された作品(紐づく作品)。最新のものをサムネイルにする。
-    const answered = imagePosts.filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; });
+    const answered = PostStore.images().filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; });
     answered.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     const newest = answered[0];
     const thumbHtml = newest
@@ -20261,7 +20312,7 @@ const PrLocal = new PrLocalApp();
   function renderRequestList() {
     const keywords = document.getElementById('rFilterKeyword').value
       .split(/[\s\u3000]+/).map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
-    let filtered = visiblePosts(requestPosts).filter(function (p) {
+    let filtered = visiblePosts(PostStore.requests()).filter(function (p) {
       if (!passesRequestKeyword(p, keywords)) return false;
       if (rAnsweredFilter) {
         const answered = requestAnswerCount(p) > 0;
@@ -20292,7 +20343,7 @@ const PrLocal = new PrLocalApp();
   fList.addEventListener('error', handleImageError, true);
 
   function fixAnswerCount(p) {
-    return imagePosts.filter(function (ip) { return fixRequestIdsOf(ip).indexOf(String(p.id)) !== -1 && !ip.parentId; }).length;
+    return PostStore.images().filter(function (ip) { return fixRequestIdsOf(ip).indexOf(String(p.id)) !== -1 && !ip.parentId; }).length;
   }
 
   function renderFSortChips() {
@@ -20370,7 +20421,7 @@ const PrLocal = new PrLocalApp();
   function renderFixList() {
     const keywords = document.getElementById('fFilterKeyword').value
       .split(/[\s\u3000]+/).map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
-    let filtered = visiblePosts(fixPosts).filter(function (p) {
+    let filtered = visiblePosts(PostStore.fixes()).filter(function (p) {
       if (!passesFixKeyword(p, keywords)) return false;
       if (fAnsweredFilter) {
         const answered = fixAnswerCount(p) > 0;
@@ -20404,7 +20455,7 @@ const PrLocal = new PrLocalApp();
 
   function openRequestModal(p) {
     clearNotifyForActiveTab();
-    const answers = imagePosts.filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; });
+    const answers = PostStore.images().filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; });
     answers.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     const answersHtml = answers.length
       ? answers.map(function (ip) { return imageRowHtml(ip, 'w320', { counts: false }); }).join('')
@@ -21310,7 +21361,7 @@ const PrLocal = new PrLocalApp();
   }
 
   function promptDerivedCount(p) {
-    return imagePosts.filter(function (ip) { return basePromptIdsOf(ip).indexOf(String(p.id)) !== -1; }).length;
+    return PostStore.images().filter(function (ip) { return basePromptIdsOf(ip).indexOf(String(p.id)) !== -1; }).length;
   }
 
   function promptRowHtml(p, opts) {
@@ -21321,7 +21372,7 @@ const PrLocal = new PrLocalApp();
     // このプロンプト例をベースにした投稿作品(紐づく作品)。一番古い(最初に紐づけられた)ものを
     // サムネイルにする。同じ画面に並ぶ他のプロンプト例と重複しないよう、既に使われた作品は
     // 避けて次に古いものを選ぶ(opts.usedThumbIds で呼び出し元から共有する)。
-    const linked = imagePosts.filter(function (ip) { return basePromptIdsOf(ip).indexOf(String(p.id)) !== -1; });
+    const linked = PostStore.images().filter(function (ip) { return basePromptIdsOf(ip).indexOf(String(p.id)) !== -1; });
     linked.sort(function (a, b) { return timeValueOf(a.timestamp) - timeValueOf(b.timestamp); });
     let thumbWork = linked[0];
     if (opts.usedThumbIds && linked.length) {
@@ -21342,7 +21393,7 @@ const PrLocal = new PrLocalApp();
   }
 
   function renderPromptList() {
-    let filtered = visiblePosts(promptPosts).filter(passesPromptTagFilter);
+    let filtered = visiblePosts(PostStore.prompts()).filter(passesPromptTagFilter);
     const fAuthor = document.getElementById('pFilterAuthor').value.trim().toLowerCase();
     const fCheckpoint = document.getElementById('pFilterCheckpoint').value.trim().toLowerCase();
     const keywords = parseKeywords(document.getElementById('pFilterKeyword').value);
@@ -21523,7 +21574,7 @@ const PrLocal = new PrLocalApp();
   function openPromptModal(p) {
     clearNotifyForActiveTab();
     const settingsEntries = settingsEntriesHtml(p);
-    const linked = imagePosts.filter(function (ip) { return basePromptIdsOf(ip).indexOf(String(p.id)) !== -1; });
+    const linked = PostStore.images().filter(function (ip) { return basePromptIdsOf(ip).indexOf(String(p.id)) !== -1; });
     linked.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     const linkedHtml = linked.length
       ? linked.map(function (ip) { return imageRowHtml(ip, 'w320', { counts: false }); }).join('')
@@ -21603,12 +21654,12 @@ const PrLocal = new PrLocalApp();
   function modelBaseOf(p) { return (p && p.settings && p.settings.baseModel) || ''; }
   function modelFileIdOf(p) { return driveFileIdFromUrl(p && p.modelFile && p.modelFile.url); }
   function modelUsedBy(p) {
-    return imagePosts.concat(videoPosts).filter(function (ip) { return modelIdsOf(ip).indexOf(String(p.id)) !== -1; });
+    return PostStore.images().concat(PostStore.videos()).filter(function (ip) { return modelIdsOf(ip).indexOf(String(p.id)) !== -1; });
   }
   function modelHaystack(p) {
     return (postKeywordHaystack(p) + ' ' + String((p.settings && p.settings.recommendedPrompt) || '') + ' ' + String((p.modelFile && p.modelFile.name) || '') + ' ' + modelBaseOf(p) + ' ' + modelKindOf(p)).toLowerCase();
   }
-  function modelTagPool() { return tagsOfPosts(modelPosts); }
+  function modelTagPool() { return tagsOfPosts(PostStore.models()); }
   function modelFileExtOk(name) {
     const m = /\.([A-Za-z0-9]+)$/.exec(String(name || ''));
     return !!m && MODEL_EXTENSIONS.indexOf(m[1].toLowerCase()) !== -1;
@@ -21713,7 +21764,7 @@ const PrLocal = new PrLocalApp();
     renderModelBrowseTags();
     const dl = document.getElementById('dl_model_base');
     if (dl) {
-      const bases = sortJa(Array.from(new Set(modelPosts.map(modelBaseOf).filter(Boolean))));
+      const bases = sortJa(Array.from(new Set(PostStore.models().map(modelBaseOf).filter(Boolean))));
       dl.innerHTML = bases.map(function (b) { return '<option value="' + escapeHtml(b) + '"></option>'; }).join('');
       fillDatalist('dl_model_base_form', MODEL_BASE_PRESETS.concat(bases.filter(function (b) { return MODEL_BASE_PRESETS.indexOf(b) === -1; })));
     }
@@ -21806,7 +21857,7 @@ const PrLocal = new PrLocalApp();
   function renderModelList() {
     renderModelSourceToggle();
     renderModelBrowseTags();
-    fillDatalist('dl_model_base', sortJa(Array.from(new Set(modelPosts.map(modelBaseOf).concat(dlModelEntries().map(function (e) { return e.baseModel; })).filter(Boolean)))));
+    fillDatalist('dl_model_base', sortJa(Array.from(new Set(PostStore.models().map(modelBaseOf).concat(dlModelEntries().map(function (e) { return e.baseModel; })).filter(Boolean)))));
     renderPickerSortChips(document.getElementById('mSortChips'), MODEL_LIST_SORT_OPTIONS, mSortKeys, renderModelList);
     document.getElementById('mFilterKeyword').placeholder = mSource === 'dl'
       ? 'モデル名・LoRA名・ベースモデルを検索（スペース区切り）'
@@ -21817,7 +21868,7 @@ const PrLocal = new PrLocalApp();
     const keywords = parseKeywords(document.getElementById('mFilterKeyword').value);
     let items = [];
     if (mSource !== 'dl') {
-      visiblePosts(modelPosts).forEach(function (p) {
+      visiblePosts(PostStore.models()).forEach(function (p) {
         if (mKindFilter !== 'all' && modelKindOf(p) !== mKindFilter) return;
         if (fAuthor && String(p.author || '').toLowerCase().indexOf(fAuthor) === -1) return;
         if (fBase && modelBaseOf(p).toLowerCase().indexOf(fBase) === -1) return;
@@ -21917,7 +21968,7 @@ const PrLocal = new PrLocalApp();
 
   function postedModelFor(name) {
     const key = usedModelKey(name);
-    return modelPosts.find(function (m) {
+    return PostStore.models().find(function (m) {
       return usedModelKey(m.modelFile && m.modelFile.name) === key || usedModelKey(m.title) === key;
     }) || null;
   }
@@ -21971,7 +22022,7 @@ const PrLocal = new PrLocalApp();
       if (hash) e.hashes[hash] = (e.hashes[hash] || 0) + 1;
       if (weight) e.weights[weight] = (e.weights[weight] || 0) + 1;
     }
-    visiblePosts(imagePosts.concat(videoPosts)).forEach(function (p) {
+    visiblePosts(PostStore.images().concat(PostStore.videos())).forEach(function (p) {
       postContentHolders(p).forEach(function (h) {
         holderUrl = h === p ? '' : String(h.imageUrl || '');
         const st = h.settings || {};
@@ -22236,7 +22287,7 @@ const PrLocal = new PrLocalApp();
 
   function renderModelSourceToggle() {
     const wrap = document.getElementById('mSourceToggle');
-    const posted = visiblePosts(modelPosts).length;
+    const posted = visiblePosts(PostStore.models()).length;
     const dl = dlModelEntries().length;
     const counts = { all: posted + dl, dl: dl, posted: posted };
     wrap.innerHTML = [['all', 'すべて'], ['dl', 'DLモデル'], ['posted', '投稿モデル']].map(function (o) {
@@ -22800,7 +22851,7 @@ const PrLocal = new PrLocalApp();
 
       await reloadAllPosts();
       switchTab('modelBrowse');
-      const posted = modelPosts.find(function (p) { return String(p.id) === String(targetId); });
+      const posted = PostStore.models().find(function (p) { return String(p.id) === String(targetId); });
       if (posted) openModelModal(posted);
       if (editing) window.scrollTo(0, editReturnScrollY);
     } catch (err) {
@@ -22822,7 +22873,7 @@ const PrLocal = new PrLocalApp();
     const el = document.getElementById('modelLinkDisplay');
     if (!el) return;
     const items = selectedModelIds
-      .map(function (id) { return modelPosts.find(function (x) { return String(x.id) === String(id); }); })
+      .map(function (id) { return PostStore.models().find(function (x) { return String(x.id) === String(id); }); })
       .filter(Boolean);
     el.innerHTML = items.map(function (p, i) {
       return '<span class="chip"><span class="chip-label">' + (p.title ? escapeHtml(p.title) : '(無題)') + '</span><button type="button" data-clear-model="' + i + '">×</button></span>';
@@ -22838,8 +22889,8 @@ const PrLocal = new PrLocalApp();
 
   function renderModelPickerList(q) {
     const listEl = document.getElementById('modelPickerList');
-    document.getElementById('modelPickerEmpty').style.display = modelPosts.length ? 'none' : 'block';
-    const items = visiblePosts(modelPosts).filter(function (p) {
+    document.getElementById('modelPickerEmpty').style.display = PostStore.models().length ? 'none' : 'block';
+    const items = visiblePosts(PostStore.models()).filter(function (p) {
       const keywords = parseKeywords(q);
       return !keywords.length || matchKeywords(modelHaystack(p) + ' ' + String(p.author || '').toLowerCase(), keywords, pickerKeywordMode('modelPicker'));
     });
@@ -23758,8 +23809,8 @@ const PrLocal = new PrLocalApp();
       const result = await postAction({ action: 'adminDelete', password: adminPassword, id: p.id });
       if (!result || !result.success) throw new Error((result && result.error) || '不明なエラー');
 
-      posts = posts.filter(function (x) { return String(x.id) !== String(p.id); });
-      posts.forEach(function (x) {
+      PostStore.remove(p.id);
+      PostStore.all().forEach(function (x) {
         if (String(x.parentId) === String(p.id)) x.parentId = '';
         if (String(x.requestId) === String(p.id)) x.requestId = '';
         const baseIds = basePromptIdsOf(x);
@@ -23789,8 +23840,31 @@ const PrLocal = new PrLocalApp();
   let dbScope = 'both';
   let dbSort = 'count';
   let dbCartMode = false;
-  let dbCart = [];
-  let dbCartKeys = new Set();
+  /* カートの中身の窓口(DbCart)。中身({ key, token } の並び)はここだけが持ち、
+     ほかの機能は下の関数で読み書きする(_開発用/tests/test_pr_boundaries.py が確かめる)。 */
+  const DbCart = (function () {
+    let items = [];
+    let keys = new Set();
+    return {
+      count: function () { return items.length; },
+      has: function (key) { return keys.has(key); },
+      tokens: function () { return items.map(function (c) { return c.token; }); },
+      // 入っていなければ足し、入っていれば外す
+      toggle: function (key, token) {
+        const idx = items.findIndex(function (c) { return c.key === key; });
+        if (idx === -1) { items.push({ key: key, token: token }); keys.add(key); }
+        else { items.splice(idx, 1); keys.delete(key); }
+      },
+      // i 番目を外して、外したものを返す
+      removeAt: function (i) {
+        const removed = items[i];
+        items.splice(i, 1);
+        if (removed) keys.delete(removed.key);
+        return removed;
+      },
+      clear: function () { items = []; keys = new Set(); },
+    };
+  })();
 
   function buildInternalDict(rows) {
     internalDict = {};
@@ -23856,7 +23930,7 @@ const PrLocal = new PrLocalApp();
         const cleaned = cleanPromptToken(part);
         const key = cleaned ? databankKey(cleaned) : '';
         if (!key) return escapeHtml(part) + sep;
-        const inCart = dbCartKeys.has(key);
+        const inCart = DbCart.has(key);
         // data-key / data-token は辞書で引くための整形済みの語(重みや括弧を外したもの)。
         // コピーやカートには、<lora:name:1> の ":1" なども含めた元の表記(data-raw)を使う。
         const raw = part.trim();
@@ -24035,9 +24109,9 @@ const PrLocal = new PrLocalApp();
   });
 
   function scopePostsForDatabank() {
-    return dbScope === 'image' ? imagePosts
-      : dbScope === 'prompt' ? promptPosts
-      : imagePosts.concat(promptPosts);
+    return dbScope === 'image' ? PostStore.images()
+      : dbScope === 'prompt' ? PostStore.prompts()
+      : PostStore.images().concat(PostStore.prompts());
   }
   function tokenTextsOf(p) {
     let texts = [];
@@ -24122,7 +24196,7 @@ const PrLocal = new PrLocalApp();
       const e = dictEntry(r.key) || {};
       const ja = e.ja;
       const genre = e.genre ? '<span class="db-genre">' + escapeHtml(e.genre) + '</span>' : '';
-      const inCart = dbCartKeys.has(r.key);
+      const inCart = DbCart.has(r.key);
       return '<div class="databank-row' + (inCart ? ' in-cart' : '') + '" data-dbkey="' + escapeHtml(r.key) + '" data-dbtoken="' + escapeHtml(r.display) + '">' +
         '<span class="db-token">' + escapeHtml(r.display) + genre + '</span>' +
         '<span class="db-count"><span class="db-count-label">採用回数</span>' + r.count + '回</span>' +
@@ -24174,11 +24248,9 @@ const PrLocal = new PrLocalApp();
   });
 
   function toggleCartToken(key, token) {
-    const idx = dbCart.findIndex(function (c) { return c.key === key; });
-    if (idx === -1) { dbCart.push({ key: key, token: token }); dbCartKeys.add(key); }
-    else { dbCart.splice(idx, 1); dbCartKeys.delete(key); }
+    DbCart.toggle(key, token);
     if (!dbCartMode) setCartMode(true); else renderCart();
-    const inCart = dbCartKeys.has(key);
+    const inCart = DbCart.has(key);
     document.querySelectorAll('#databankList .databank-row').forEach(function (row) {
       if (row.dataset.dbkey === key) row.classList.toggle('in-cart', inCart);
     });
@@ -24190,22 +24262,20 @@ const PrLocal = new PrLocalApp();
   function renderCart() {
     const chips = document.getElementById('dbCartChips');
     const emptyEl = document.getElementById('dbCartEmpty');
-    document.getElementById('dbCartCount').textContent = dbCart.length;
-    if (!dbCart.length) {
+    document.getElementById('dbCartCount').textContent = DbCart.count();
+    if (!DbCart.count()) {
       chips.innerHTML = '';
       emptyEl.style.display = 'block';
       syncCartLayout();
       return;
     }
     emptyEl.style.display = 'none';
-    chips.innerHTML = dbCart.map(function (c, i) {
-      return '<span class="cart-chip">' + escapeHtml(c.token) + '<button type="button" data-cart-remove="' + i + '" aria-label="削除">✕</button></span>';
+    chips.innerHTML = DbCart.tokens().map(function (token, i) {
+      return '<span class="cart-chip">' + escapeHtml(token) + '<button type="button" data-cart-remove="' + i + '" aria-label="削除">✕</button></span>';
     }).join('');
     chips.querySelectorAll('[data-cart-remove]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        const removed = dbCart[Number(btn.dataset.cartRemove)];
-        dbCart.splice(Number(btn.dataset.cartRemove), 1);
-        if (removed) dbCartKeys.delete(removed.key);
+        const removed = DbCart.removeAt(Number(btn.dataset.cartRemove));
         renderCart();
         if (removed) document.querySelectorAll('#databankList .databank-row').forEach(function (row) {
           if (row.dataset.dbkey === removed.key) row.classList.remove('in-cart');
@@ -24242,9 +24312,9 @@ const PrLocal = new PrLocalApp();
   });
   window.addEventListener('resize', syncCartLayout);
   document.getElementById('dbCartCopyBtn').addEventListener('click', function () {
-    if (!dbCart.length) return;
+    if (!DbCart.count()) return;
     // 各単語の後ろに「, 」を付ける(最後の単語も同様)。そのままプロンプト欄に貼り付けられる形式。
-    const text = dbCart.map(function (c) { return c.token.trim() + ', '; }).join('');
+    const text = DbCart.tokens().map(function (token) { return token.trim() + ', '; }).join('');
     const btn = this;
     const label = btn.textContent;
     navigator.clipboard.writeText(text).then(function () {
@@ -24259,16 +24329,15 @@ const PrLocal = new PrLocalApp();
     });
   });
   function clearDbCart() {
-    if (!dbCart.length) return;
-    dbCart = [];
-    dbCartKeys = new Set();
+    if (!DbCart.count()) return;
+    DbCart.clear();
     renderCart();
     document.querySelectorAll('#databankList .databank-row.in-cart').forEach(function (row) { row.classList.remove('in-cart'); });
     // プロンプト表示エリアの単語ハイライトも一緒に外す
     document.querySelectorAll('.prompt-word.in-cart').forEach(function (el) { el.classList.remove('in-cart'); });
   }
   document.getElementById('dbCartClearBtn').addEventListener('click', function () {
-    if (!dbCart.length) return;
+    if (!DbCart.count()) return;
     clearDbCart();
     const btn = this;
     const label = btn.textContent;
