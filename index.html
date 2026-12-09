@@ -9369,6 +9369,99 @@ const PrLocal = new PrLocalApp();
       },
     };
   })();
+  // ===== HTML部品：何か所でも使う HTML の組み立て =====
+  // 一覧カード・タグ・バッジ・サムネイル枠など、同じ形をあちこちで文字列から作っていたものをここに集める。
+  // 文字のエスケープもここで行う。呼び出し側は「生の値」を渡し、名前が ～Html の引数だけは
+  // 組み立て済みの HTML としてそのまま入れる。
+
+  // HTML に入れる文字をエスケープする(本文・属性のどちらにも使える)
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // data-* 属性をまとめて作る。値が null / undefined / false / '' のものは出さない。
+  // 例: dataAttrsHtml({ id: 5, 'var-idx': 2 }) → ' data-id="5" data-var-idx="2"'
+  function dataAttrsHtml(map) {
+    return Object.keys(map).map(function (k) {
+      const v = map[k];
+      if (v === null || v === undefined || v === false || v === '') return '';
+      return ' data-' + k + '="' + escapeHtml(v) + '"';
+    }).join('');
+  }
+
+  // 作品カードの「タグ」1つ(押すとそのタグで絞り込む)。active のときは青くする
+  function tagChipHtml(tag, active) {
+    return '<span class="tag' + (active ? ' is-active' : '') + '" data-tag="' + escapeHtml(tag) + '">' + escapeHtml(tag) + '</span>';
+  }
+
+  // 作品カード・詳細のタグ列。五十音順に並べる。
+  // isActive(tag) を渡すと、true のタグを青くする。タグが無いときは '' (keepEmpty なら空の枠)
+  function rowTagsHtml(tags, opts) {
+    opts = opts || {};
+    const list = sortJa((tags || []).slice());
+    if (!list.length && !opts.keepEmpty) return '';
+    return '<div class="row-tags">' + list.map(function (t) {
+      return tagChipHtml(t, opts.isActive ? opts.isActive(t) : false);
+    }).join('') + '</div>';
+  }
+
+  // 検索エリアのタグクラウド。on(tag) が true のタグは「絞り込み中」の色にする。
+  // 1つも無いときは「タグはまだありません」を出す
+  function tagCloudHtml(tags, on) {
+    return tags.map(function (t) {
+      return '<span class="tag-pill' + (on(t) ? ' state-include' : '') + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
+    }).join('') || '<span style="color:var(--ink-dim); font-size:12px; font-family:inherit;">タグはまだありません</span>';
+  }
+
+  // 一覧カードの紐づけバッジ(「差分 2枚」「LoRA 3件」など)。kind は lb-variant のような色分けの class
+  function linkBadgeHtml(kind, text) {
+    return '<span class="row-link-badge ' + kind + '">' + escapeHtml(text) + '</span>';
+  }
+
+  // 一覧カードの左のサムネイル枠。video なら再生マークを重ねる
+  function rowThumbHtml(url, opts) {
+    opts = opts || {};
+    return '<div class="row-thumb' + (opts.video ? ' is-video' : '') + '">' +
+      imageTag(url, { size: opts.size || 'w320', lazy: true, alt: opts.alt === undefined ? 'サムネイル' : opts.alt }) + '</div>';
+  }
+
+  // 紐づく作品が無く実サムネイルが用意できないとき用の、黒地に白文字の仮サムネイル。
+  // 一覧の見た目を揃えるため(空欄のまま詰めるとカードの高さがガタつく)。
+  function noImageThumbHtml() {
+    return '<div class="row-thumb row-thumb-none"><span>no image</span></div>';
+  }
+
+  // 「日時」「投稿者: 〇〇」の2つ(一覧カード・詳細の見出しの下で共通)
+  function dateAuthorMetaHtml(p) {
+    return '<span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + authorHtml(p) + '</span>';
+  }
+
+  // ラベル付きの項目(「UI Preset: 〇〇」など)。値が空なら何も出さない
+  function metaItemHtml(label, value) {
+    return value ? '<span>' + label + escapeHtml(value) + '</span>' : '';
+  }
+
+  // 一覧カード1枚の枠。中身は組み立て済みの HTML で渡す。
+  //   cls: row に足す class / attrsHtml: dataAttrsHtml の結果 / selected: 選択中の色
+  //   beforeHtml: 右上の角バッジなど / countsHtml: グッド数など(null なら枠ごと出さない)
+  //   thumbHtml / titleHtml / metaHtml / afterHtml(本文の下に足すもの)
+  function listRowHtml(o) {
+    return '<div class="row' + (o.cls ? ' ' + o.cls : '') + (o.selected ? ' picker-selected' : '') + '"' + (o.attrsHtml || '') + '>' +
+      (o.beforeHtml || '') +
+      (o.countsHtml == null ? '' : '<div class="row-counts">' + o.countsHtml + '</div>') +
+      '<div class="row-main">' + o.thumbHtml + '<div class="row-body">' +
+        '<div class="row-title">' + o.titleHtml + '</div>' +
+        '<div class="row-meta">' + o.metaHtml + '</div>' +
+        (o.afterHtml || '') +
+      '</div></div></div>';
+  }
+
+  // <datalist> の候補
+  function datalistOptionsHtml(values) {
+    return values.map(function (v) { return '<option value="' + escapeHtml(v) + '"></option>'; }).join('');
+  }
   // ===== IMAGE LOADER SETTINGS =====
   const IMAGE_LOADING_TEXT = '読み込み中...';
   const IMAGE_FINAL_RETRY = 3;
@@ -13072,7 +13165,7 @@ const PrLocal = new PrLocalApp();
   function fillDatalist(id, values) {
     const dl = document.getElementById(id);
     if (!dl) return;
-    dl.innerHTML = values.map(function (v) { return '<option value="' + escapeHtml(v) + '"></option>'; }).join('');
+    dl.innerHTML = datalistOptionsHtml(values);
   }
 
   function rebuildDatalists() {
@@ -13610,9 +13703,7 @@ const PrLocal = new PrLocalApp();
       const items = buckets[tab][k].slice().sort(JA_COLLATOR.compare);
       return '<div class="tag-index-group" data-group="' + escapeHtml(k) + '">' +
         '<div class="tag-index-head">' + escapeHtml(k) + ' <span class="tag-index-num">' + items.length + '</span></div>' +
-        '<div class="tag-cloud">' + items.map(function (t) {
-          return '<span class="tag-pill' + (isOn(t) ? ' state-include' : '') + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
-        }).join('') + '</div>' +
+        '<div class="tag-cloud">' + tagCloudHtml(items, isOn) + '</div>' +
       '</div>';
     }).join('') + '</div>';
 
@@ -13690,10 +13781,7 @@ const PrLocal = new PrLocalApp();
     // 閲覧タブのタグクラウド(既存の状態は保持しつつ、消えたタグは除外)
     Object.keys(tagStates).forEach(function (t) { if (!tags.includes(t)) delete tagStates[t]; });
 
-    tagCloud.innerHTML = tagDisplayOrder('browse', tags, tagStates).map(function (t) {
-      const cls = tagStates[t] ? 'state-include' : '';
-      return '<span class="tag-pill ' + cls + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
-    }).join('') || '<span style="color:var(--ink-dim); font-size:12px; font-family:inherit;">タグはまだありません</span>';
+    tagCloud.innerHTML = tagCloudHtml(tagDisplayOrder('browse', tags, tagStates), function (t) { return !!tagStates[t]; });
 
     tagCloud.querySelectorAll('.tag-pill').forEach(function (pill) {
       pill.addEventListener('click', function () {
@@ -14728,42 +14816,31 @@ const PrLocal = new PrLocalApp();
   function imageRowHtml(p, thumbSize, opts) {
     opts = opts || {};
     const varIdx = (opts.varIdx > 0 && p.variants && p.variants[opts.varIdx - 1] && p.variants[opts.varIdx - 1].imageUrl) ? opts.varIdx : 0;
-    const title = p.title ? escapeHtml(p.title) : '(無題)';
-    const author = authorHtml(p);
-    const uiPreset = (p.settings && p.settings.uiPreset) || '';
-    const checkpoint = (p.settings && p.settings.checkpoint) || '';
-    const tags = sortJa((p.tags || []).slice());
     const childCount = childCountOf(p);
     const commentCount = options.comment ? commentsFor(p.id).length : 0;
     const novelRefCount = p.type !== 'novel' ? novelsReferencing(p.id).length : 0;
     // 紐づけバッジ(差分N枚など)はピッカーでも出す。counts:false が消すのは
     // グッド/ダウンロード数だけで、作品の性質を示すバッジは残す。
     const linkBadges = (opts.badges === false) ? '' : linkBadgesHtml(p);
-    return '' +
-      '<div class="row' + (opts.selected ? ' picker-selected' : '') + '" data-id="' + p.id + '"' + (varIdx ? ' data-var-idx="' + varIdx + '"' : '') + '>' +
-        (opts.cornerBadgeHtml || '') +
-        (opts.counts === false ? '' : '<div class="row-counts">' + countBadgesHtml(p) + '</div>') +
-        '<div class="row-main">' +
-          '<div class="row-thumb' + ((!varIdx && p.type === 'video' && !isImageMediaPost(p)) ? ' is-video' : '') + '">' + imageTag(varIdx ? p.variants[varIdx - 1].imageUrl : (novelThumbUrl(p) || p.imageUrl), { size: thumbSize || 'w320', lazy: true, alt: 'サムネイル' }) + '</div>' +
-          '<div class="row-body">' +
-            '<div class="row-title">' + title + '</div>' +
-            '<div class="row-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + author + '</span>' +
-              (uiPreset ? '<span>UI Preset: ' + escapeHtml(uiPreset) + '</span>' : '') +
-              (checkpoint ? '<span>Checkpoint: ' + escapeHtml(checkpoint) + '</span>' : '') +
-              (p.type === 'novel' ? '<span class="row-link-badge lb-novel">' + novelScenarioOf(p).length + 'シーン / ' + novelCharCountOf(p.settings && p.settings.scenario) + '文字</span>' : '') +
-              (novelRefCount ? '<span class="row-link-badge lb-novel">ノベルゲーム ' + novelRefCount + '件</span>' : '') +
-              (childCount ? '<span class="row-link-badge lb-child">子作品 ' + childCount + '件</span>' : '') +
-              (commentCount ? '<span class="row-link-badge lb-comment">コメント ' + commentCount + '件</span>' : '') +
-              linkBadges +
-            '</div>' +
-            (tags.length ? '<div class="row-tags">' + tags.map(function (t) {
-              // いま絞り込みに使っているタグだけ青くする
-              const on = (typeof tagStates !== 'undefined' && tagStates[t]) ? ' is-active' : '';
-              return '<span class="tag' + on + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
-            }).join('') + '</div>' : '') +
-          '</div>' +
-        '</div>' +
-      '</div>';
+    return listRowHtml({
+      attrsHtml: dataAttrsHtml({ id: p.id, 'var-idx': varIdx || null }),
+      selected: opts.selected,
+      beforeHtml: opts.cornerBadgeHtml,
+      countsHtml: opts.counts === false ? null : countBadgesHtml(p),
+      thumbHtml: rowThumbHtml(varIdx ? p.variants[varIdx - 1].imageUrl : (novelThumbUrl(p) || p.imageUrl),
+        { size: thumbSize || 'w320', video: !varIdx && p.type === 'video' && !isImageMediaPost(p) }),
+      titleHtml: p.title ? escapeHtml(p.title) : '(無題)',
+      metaHtml: dateAuthorMetaHtml(p) +
+        metaItemHtml('UI Preset: ', p.settings && p.settings.uiPreset) +
+        metaItemHtml('Checkpoint: ', p.settings && p.settings.checkpoint) +
+        (p.type === 'novel' ? linkBadgeHtml('lb-novel', novelScenarioOf(p).length + 'シーン / ' + novelCharCountOf(p.settings && p.settings.scenario) + '文字') : '') +
+        (novelRefCount ? linkBadgeHtml('lb-novel', 'ノベルゲーム ' + novelRefCount + '件') : '') +
+        (childCount ? linkBadgeHtml('lb-child', '子作品 ' + childCount + '件') : '') +
+        (commentCount ? linkBadgeHtml('lb-comment', 'コメント ' + commentCount + '件') : '') +
+        linkBadges,
+      // いま絞り込みに使っているタグだけ青くする
+      afterHtml: rowTagsHtml(p.tags, { isActive: function (t) { return typeof tagStates !== 'undefined' && !!tagStates[t]; } })
+    });
   }
 
   // カード一覧に、その投稿に付いている「紐づけ(オプション)」をバッジで示す。
@@ -14771,34 +14848,34 @@ const PrLocal = new PrLocalApp();
   function linkBadgesHtml(p) {
     let s = '';
     const variantCount = (p.variants || []).length;
-    if (variantCount) s += '<span class="row-link-badge lb-variant">差分 ' + variantCount + '枚</span>';
-    if (basePromptIdsOf(p).length) s += '<span class="row-link-badge lb-base">プロンプト例</span>';
-    if (p.refId) s += '<span class="row-link-badge lb-ref">参考作品あり</span>';
-    if (p.requestId) s += '<span class="row-link-badge lb-req">リクエスト回答</span>';
-    if (fixRequestIdsOf(p).length) s += '<span class="row-link-badge lb-fix">修正依頼回答</span>';
-    if (p.parentId) s += '<span class="row-link-badge lb-parent">親作品あり</span>';
+    if (variantCount) s += linkBadgeHtml('lb-variant', '差分 ' + variantCount + '枚');
+    if (basePromptIdsOf(p).length) s += linkBadgeHtml('lb-base', 'プロンプト例');
+    if (p.refId) s += linkBadgeHtml('lb-ref', '参考作品あり');
+    if (p.requestId) s += linkBadgeHtml('lb-req', 'リクエスト回答');
+    if (fixRequestIdsOf(p).length) s += linkBadgeHtml('lb-fix', '修正依頼回答');
+    if (p.parentId) s += linkBadgeHtml('lb-parent', '親作品あり');
     if (options.video && p.type !== 'video') {
       const vc = PostStore.videos().filter(function (v) { return String(v.videoSourceId) === String(p.id); }).length;
-      if (vc) s += '<span class="row-link-badge lb-video">動画 ' + vc + '件</span>';
+      if (vc) s += linkBadgeHtml('lb-video', '動画 ' + vc + '件');
     }
     // 動画側にも「元になった画像がある」ことを示すバッジを出す(従来は画像側だけだった)
-    if (p.type === 'video' && p.videoSourceId) s += '<span class="row-link-badge lb-video">元画像あり</span>';
+    if (p.type === 'video' && p.videoSourceId) s += linkBadgeHtml('lb-video', '元画像あり');
     // Checkpointも差分ごとに違うことがある。本体+差分で2種類以上のときだけ出す(末尾のハッシュは除いて同じ名前は1件)
     const ckptSet = new Set();
     postContentHolders(p).forEach(function (h) {
       const c = String((h.settings && h.settings.checkpoint) || '').replace(/\s+[0-9A-Fa-f]{6,}\s*$/, '').trim();
       if (c) ckptSet.add(usedModelKey(c));
     });
-    if (ckptSet.size > 1) s += '<span class="row-link-badge lb-ckpt">Checkpoint ' + ckptSet.size + '件</span>';
+    if (ckptSet.size > 1) s += linkBadgeHtml('lb-ckpt', 'Checkpoint ' + ckptSet.size + '件');
     // LoRAは差分ごとに違うものを使えるので、本体+差分をまとめて数える(同じ名前は1件)
     const loraSet = new Set();
     postContentHolders(p).forEach(function (h) {
       loraNamesOf(h.settings).forEach(function (n) { loraSet.add(n); });
     });
     const loraCount = loraSet.size;
-    if (loraCount) s += '<span class="row-link-badge lb-lora">LoRA ' + loraCount + '件</span>';
-    if (hasText(p.memo)) s += '<span class="row-link-badge lb-memo">メモ(備考)</span>';
-    if ((p.attachments || []).length) s += '<span class="row-link-badge lb-attach">添付資料 ' + p.attachments.length + '件</span>';
+    if (loraCount) s += linkBadgeHtml('lb-lora', 'LoRA ' + loraCount + '件');
+    if (hasText(p.memo)) s += linkBadgeHtml('lb-memo', 'メモ(備考)');
+    if ((p.attachments || []).length) s += linkBadgeHtml('lb-attach', '添付資料 ' + p.attachments.length + '件');
     return s;
   }
 
@@ -15116,8 +15193,8 @@ const PrLocal = new PrLocalApp();
           '</div>' +
         '</div>' +
       '</div>' +
-      '<div class="modal-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + authorHtml(p) + '</span></div>' +
-      detailTagsRowHtml(p, '<div class="row-tags">' + sortJa((p.tags || []).slice()).map(function (t) { return '<span class="tag" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>'; }).join('') + '</div>') +
+      '<div class="modal-meta">' + dateAuthorMetaHtml(p) + '</div>' +
+      detailTagsRowHtml(p, rowTagsHtml(p.tags, { keepEmpty: true })) +
       '<div class="modal-image" id="detailImageWrap">' + (p.type === 'novel' ? '<div id="novelDetailMount"></div>' : (p.type === 'video' ? (isImageMediaPost(p) ? gifPlayerHtml(imageSet[0].imageUrl) : videoPlayerHtml(imageSet[0].imageUrl)) : detailImageHtml(imageSet[0]))) + '</div>' +
       '<div class="image-actions-row' + (hasVariants ? ' has-variants' : '') + '">' +
         (hasVariants
@@ -16191,10 +16268,7 @@ const PrLocal = new PrLocalApp();
   function rebuildVideoTagUI() {
     const tags = videoTagPool();
     Object.keys(vTagStates).forEach(function (t) { if (!tags.includes(t)) delete vTagStates[t]; });
-    vTagCloud.innerHTML = tagDisplayOrder('videoBrowse', tags, vTagStates).map(function (t) {
-      const cls = vTagStates[t] ? 'state-include' : '';
-      return '<span class="tag-pill ' + cls + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
-    }).join('') || '<span style="color:var(--ink-dim); font-size:12px; font-family:inherit;">タグはまだありません</span>';
+    vTagCloud.innerHTML = tagCloudHtml(tagDisplayOrder('videoBrowse', tags, vTagStates), function (t) { return !!vTagStates[t]; });
     vTagCloud.querySelectorAll('.tag-pill').forEach(function (pill) {
       pill.addEventListener('click', function () {
         const t = pill.dataset.tag;
@@ -17570,10 +17644,7 @@ const PrLocal = new PrLocalApp();
   function rebuildNovelTagUI() {
     const tags = novelTagPool();
     Object.keys(nTagStates).forEach(function (t) { if (!tags.includes(t)) delete nTagStates[t]; });
-    nTagCloud.innerHTML = tagDisplayOrder('novelBrowse', tags, nTagStates).map(function (t) {
-      const cls = nTagStates[t] ? 'state-include' : '';
-      return '<span class="tag-pill ' + cls + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
-    }).join('') || '<span style="color:var(--ink-dim); font-size:12px; font-family:inherit;">タグはまだありません</span>';
+    nTagCloud.innerHTML = tagCloudHtml(tagDisplayOrder('novelBrowse', tags, nTagStates), function (t) { return !!nTagStates[t]; });
     nTagCloud.querySelectorAll('.tag-pill').forEach(function (pill) {
       pill.addEventListener('click', function () {
         const t = pill.dataset.tag;
@@ -17982,11 +18053,6 @@ const PrLocal = new PrLocalApp();
   // 空白だけの入力は「未入力」として扱う(詳細モーダルで中身のない枠が出ないように)
   function hasText(v) { return String(v == null ? '' : v).trim() !== ''; }
 
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
 
   /* ===== PROMPT FEATURE ===== */
   const pSelectedTagsEl = document.getElementById('pSelectedTags');
@@ -20272,32 +20338,23 @@ const PrLocal = new PrLocalApp();
     return PostStore.images().filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; }).length;
   }
 
-  // 紐づく作品が無く実サムネイルが用意できないとき用の、黒地に白文字の仮サムネイル。
-  // 一覧の見た目を揃えるため(空欄のまま詰めるとカードの高さがガタつく)。
-  function noImageThumbHtml() {
-    return '<div class="row-thumb row-thumb-none"><span>no image</span></div>';
-  }
-
   function requestRowHtml(p, opts) {
     opts = opts || {};
-    const title = escapeHtml(requestLabel(p));
-    const author = authorHtml(p);
     const refCount = (p.referenceImages || []).length;
-    const refMeta = refCount ? '<span>参考資料 ' + refCount + '枚</span>' : '';
     // この依頼に応えて投稿された作品(紐づく作品)。最新のものをサムネイルにする。
     const answered = PostStore.images().filter(function (ip) { return String(ip.requestId) === String(p.id) && !ip.parentId; });
     answered.sort(function (a, b) { return timeValueOf(b.timestamp) - timeValueOf(a.timestamp); });
     const newest = answered[0];
-    const thumbHtml = newest
-      ? '<div class="row-thumb' + (newest.type === 'video' ? ' is-video' : '') + '">' + imageTag(newest.imageUrl, { size: 'w320', lazy: true, alt: 'サムネイル' }) + '</div>'
-      : noImageThumbHtml();
-    return '<div class="row prompt-row' + (opts.selected ? ' picker-selected' : '') + '" data-id="' + p.id + '">' +
-      (opts.counts === false ? '' : '<div class="row-counts">' + countBadgesHtml(p, { likeOnly: true }) + '</div>') +
-      '<div class="row-main">' + thumbHtml + '<div class="row-body">' +
-      '<div class="row-title">' + title + '</div>' +
-      '<div class="row-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + author + '</span>' + refMeta + '<span class="row-requested">回答作品 ' + answered.length + '件</span></div>' +
-      (p.title ? '<div class="request-snippet">' + escapeHtml(p.prompt || '') + '</div>' : '') +
-      '</div></div></div>';
+    return listRowHtml({
+      cls: 'prompt-row',
+      attrsHtml: dataAttrsHtml({ id: p.id }),
+      selected: opts.selected,
+      countsHtml: opts.counts === false ? null : countBadgesHtml(p, { likeOnly: true }),
+      thumbHtml: newest ? rowThumbHtml(newest.imageUrl, { video: newest.type === 'video' }) : noImageThumbHtml(),
+      titleHtml: escapeHtml(requestLabel(p)),
+      metaHtml: dateAuthorMetaHtml(p) + (refCount ? '<span>参考資料 ' + refCount + '枚</span>' : '') + '<span class="row-requested">回答作品 ' + answered.length + '件</span>',
+      afterHtml: p.title ? '<div class="request-snippet">' + escapeHtml(p.prompt || '') + '</div>' : ''
+    });
   }
 
   function passesRequestKeyword(p, keywords) {
@@ -20401,21 +20458,14 @@ const PrLocal = new PrLocalApp();
   }
 
   function fixRowHtml(p) {
-    const title = p.title ? escapeHtml(p.title) : '(無題)';
-    const snippet = hasText(p.fixContent) ? '<div class="request-snippet">' + escapeHtml(p.fixContent) + '</div>' : '';
-    const tags = sortJa((p.tags || []).slice());
-    return '<div class="row" data-id="' + p.id + '">' +
-      '<div class="row-counts">' + countBadgesHtml(p) + '</div>' +
-      '<div class="row-main">' +
-        '<div class="row-thumb">' + imageTag(p.imageUrl, { size: 'w320', lazy: true, alt: 'サムネイル' }) + '</div>' +
-        '<div class="row-body">' +
-          '<div class="row-title">' + title + '</div>' +
-          '<div class="row-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + authorHtml(p) + '</span><span class="row-requested">対応作品 ' + fixAnswerCount(p) + '件</span></div>' +
-          snippet +
-          (tags.length ? '<div class="row-tags">' + tags.map(function (t) { return '<span class="tag" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>'; }).join('') + '</div>' : '') +
-        '</div>' +
-      '</div>' +
-    '</div>';
+    return listRowHtml({
+      attrsHtml: dataAttrsHtml({ id: p.id }),
+      countsHtml: countBadgesHtml(p),
+      thumbHtml: rowThumbHtml(p.imageUrl),
+      titleHtml: p.title ? escapeHtml(p.title) : '(無題)',
+      metaHtml: dateAuthorMetaHtml(p) + '<span class="row-requested">対応作品 ' + fixAnswerCount(p) + '件</span>',
+      afterHtml: (hasText(p.fixContent) ? '<div class="request-snippet">' + escapeHtml(p.fixContent) + '</div>' : '') + rowTagsHtml(p.tags)
+    });
   }
 
   function renderFixList() {
@@ -20470,7 +20520,7 @@ const PrLocal = new PrLocalApp();
           '<button class="modal-close" type="button" id="modalCloseBtn">✕ 閉じる</button>' +
         '</div>' +
       '</div>' +
-      '<div class="modal-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + authorHtml(p) + '</span><span>リクエスト</span></div>' +
+      '<div class="modal-meta">' + dateAuthorMetaHtml(p) + '<span>リクエスト</span></div>' +
       '<div class="modal-counts">' + countBadgesHtml(p, { likeOnly: true }) + '</div>' +
       '<div class="detail-block"><div class="label">リクエスト内容</div><div class="value">' + (p.prompt ? escapeHtml(p.prompt) : '(入力なし)') + '</div></div>' +
       refGalleryHtml(p) +
@@ -21307,10 +21357,7 @@ const PrLocal = new PrLocalApp();
   function rebuildPromptBrowseTagUI() {
     const tags = allUniquePromptTags();
     Object.keys(pTagStates).forEach(function (t) { if (!tags.includes(t)) delete pTagStates[t]; });
-    pBrowseTagCloud.innerHTML = tagDisplayOrder('promptBrowse', tags, pTagStates).map(function (t) {
-      const cls = pTagStates[t] ? 'state-include' : '';
-      return '<span class="tag-pill ' + cls + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
-    }).join('') || '<span style="color:var(--ink-dim); font-size:12px; font-family:inherit;">タグはまだありません</span>';
+    pBrowseTagCloud.innerHTML = tagCloudHtml(tagDisplayOrder('promptBrowse', tags, pTagStates), function (t) { return !!pTagStates[t]; });
     pBrowseTagCloud.querySelectorAll('.tag-pill').forEach(function (pill) {
       pill.addEventListener('click', function () {
         const t = pill.dataset.tag;
@@ -21366,9 +21413,6 @@ const PrLocal = new PrLocalApp();
 
   function promptRowHtml(p, opts) {
     opts = (opts && typeof opts === 'object') ? opts : {};
-    const title = p.title ? escapeHtml(p.title) : '(無題)';
-    const author = authorHtml(p);
-    const tags = (p.tags && p.tags.length) ? '<div class="row-tags">' + sortJa(p.tags.slice()).map(function (t) { return '<span class="tag" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>'; }).join('') + '</div>' : '';
     // このプロンプト例をベースにした投稿作品(紐づく作品)。一番古い(最初に紐づけられた)ものを
     // サムネイルにする。同じ画面に並ぶ他のプロンプト例と重複しないよう、既に使われた作品は
     // 避けて次に古いものを選ぶ(opts.usedThumbIds で呼び出し元から共有する)。
@@ -21380,16 +21424,16 @@ const PrLocal = new PrLocalApp();
       thumbWork = free || linked[0];   // 全部使用済みなら、無いよりましで一番古いものを表示する
     }
     if (thumbWork && opts.usedThumbIds) opts.usedThumbIds.add(String(thumbWork.id));
-    const thumbHtml = thumbWork
-      ? '<div class="row-thumb' + (thumbWork.type === 'video' ? ' is-video' : '') + '">' + imageTag(thumbWork.imageUrl, { size: 'w320', lazy: true, alt: 'サムネイル' }) + '</div>'
-      : noImageThumbHtml();
-    return '<div class="row prompt-row' + (opts.selected ? ' picker-selected' : '') + '" data-id="' + p.id + '">' +
-      (opts.counts === false ? '' : '<div class="row-counts">' + countBadgesHtml(p, { likeOnly: true }) + '</div>') +
-      '<div class="row-main">' + thumbHtml + '<div class="row-body">' +
-      '<div class="row-title">' + title + '</div>' +
-      '<div class="row-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + author + '</span><span class="row-derived">派生作品 ' + linked.length + '件</span></div>' +
-      tags +
-      '</div></div></div>';
+    return listRowHtml({
+      cls: 'prompt-row',
+      attrsHtml: dataAttrsHtml({ id: p.id }),
+      selected: opts.selected,
+      countsHtml: opts.counts === false ? null : countBadgesHtml(p, { likeOnly: true }),
+      thumbHtml: thumbWork ? rowThumbHtml(thumbWork.imageUrl, { video: thumbWork.type === 'video' }) : noImageThumbHtml(),
+      titleHtml: p.title ? escapeHtml(p.title) : '(無題)',
+      metaHtml: dateAuthorMetaHtml(p) + '<span class="row-derived">派生作品 ' + linked.length + '件</span>',
+      afterHtml: rowTagsHtml(p.tags)
+    });
   }
 
   function renderPromptList() {
@@ -21589,8 +21633,8 @@ const PrLocal = new PrLocalApp();
           '<button class="modal-close" type="button" id="modalCloseBtn">✕ 閉じる</button>' +
         '</div>' +
       '</div>' +
-      '<div class="modal-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + authorHtml(p) + '</span><span>プロンプト例</span></div>' +
-      '<div class="modal-tags-row"><div class="row-tags">' + sortJa((p.tags || []).slice()).map(function (t) { return '<span class="tag" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>'; }).join('') + '</div>' +
+      '<div class="modal-meta">' + dateAuthorMetaHtml(p) + '<span>プロンプト例</span></div>' +
+      '<div class="modal-tags-row">' + rowTagsHtml(p.tags, { keepEmpty: true }) +
       '<div class="modal-counts">' + countBadgesHtml(p, { likeOnly: true }) + '</div></div>' +
       '<div class="detail-block"><div class="block-head"><div class="label">プロンプト</div><button class="btn-ja" type="button" title="日本語訳の登録がある単語を日本語で表示します(コピーは元の表記のまま)">日本語訳</button><button class="btn-copy" type="button" data-copy="prompt">コピー</button></div><div class="value">' + (p.prompt ? promptWordsHtml(p.prompt) : '(入力なし)') + '</div></div>' +
       (p.negativePrompt ? '<div class="detail-block"><div class="block-head"><div class="label">ネガティブプロンプト</div><button class="btn-ja" type="button" title="日本語訳の登録がある単語を日本語で表示します(コピーは元の表記のまま)">日本語訳</button><button class="btn-copy" type="button" data-copy="negativePrompt">コピー</button></div><div class="value">' + promptWordsHtml(p.negativePrompt) + '</div></div>' : '') +
@@ -21694,7 +21738,7 @@ const PrLocal = new PrLocalApp();
   function thumbHtmlOf(c) {
     if (!c) return noImageThumbHtml();
     const video = !c.variant && c.post.type === 'video' && !isImageMediaPost(c.post);
-    return '<div class="row-thumb' + (video ? ' is-video' : '') + '">' + imageTag(c.id, { size: 'w320', lazy: true, alt: 'サムネイル' }) + '</div>';
+    return rowThumbHtml(c.id, { video: video });
   }
 
   function postedModelThumbs(p, works) {
@@ -21719,33 +21763,26 @@ const PrLocal = new PrLocalApp();
   function modelRowHtml(p, opts) {
     opts = opts || {};
     const used = modelUsedBy(p).sort(function (a, b) { return timeValueOf(a.timestamp) - timeValueOf(b.timestamp); });
-    const thumbHtml = opts.thumbHtml || thumbHtmlOf(pickThumbWork(thumbCandidates(used, postedModelThumbs(p, used)), opts.usedThumbIds));
-    const kind = modelKindOf(p);
-    const base = modelBaseOf(p);
-    const size = p.modelFile ? formatBytes(p.modelFile.size) : '';
-    const weight = (p.settings && p.settings.weight) || '';
     const commentCount = options.comment ? commentsFor(p.id).length : 0;
-    const tags = (p.tags && p.tags.length)
-      ? '<div class="row-tags">' + sortJa(p.tags.slice()).map(function (t) { return '<span class="tag" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>'; }).join('') + '</div>'
-      : '';
-    return '<div class="row prompt-row model-row' + (opts.selected ? ' picker-selected' : '') + '" data-id="' + escapeHtml(String(p.id)) + '">' +
-      (opts.counts === false ? '' : '<div class="row-counts">' + modelCountsHtml(p) + '</div>') +
-      '<div class="row-main">' + thumbHtml + '<div class="row-body">' +
-      '<div class="row-title">' + (p.title ? escapeHtml(p.title) : '(無題)') + '</div>' +
-      '<div class="row-meta">' +
-        modelKindBadgeHtml(kind) +
+    return listRowHtml({
+      cls: 'prompt-row model-row',
+      attrsHtml: dataAttrsHtml({ id: String(p.id) }),
+      selected: opts.selected,
+      countsHtml: opts.counts === false ? null : modelCountsHtml(p),
+      thumbHtml: opts.thumbHtml || thumbHtmlOf(pickThumbWork(thumbCandidates(used, postedModelThumbs(p, used)), opts.usedThumbIds)),
+      titleHtml: p.title ? escapeHtml(p.title) : '(無題)',
+      metaHtml: modelKindBadgeHtml(modelKindOf(p)) +
         '<span>追加日: ' + formatDateTime(p.timestamp) + '</span>' +
         (used.length ? '<span>最終使用: ' + formatDateTime(used[used.length - 1].timestamp) + '</span>' : '') +
         '<span class="meta-author">投稿者: ' + authorHtml(p) + '</span>' +
-        (base ? '<span>ベースモデル: ' + escapeHtml(base) + '</span>' : '') +
-        (weight ? '<span>推奨の強さ: ' + escapeHtml(weight) + '</span>' : '') +
-        (size ? '<span>ファイルサイズ: ' + escapeHtml(size) + '</span>' : '') +
-        (used.length ? '<span class="row-link-badge lb-used">使用作品 ' + used.length + '件</span>' : '') +
-        (commentCount ? '<span class="row-link-badge lb-comment">コメント ' + commentCount + '件</span>' : '') +
-        (hasText(p.memo) ? '<span class="row-link-badge lb-memo">説明あり</span>' : '') +
-      '</div>' +
-      tags +
-      '</div></div></div>';
+        metaItemHtml('ベースモデル: ', modelBaseOf(p)) +
+        metaItemHtml('推奨の強さ: ', p.settings && p.settings.weight) +
+        metaItemHtml('ファイルサイズ: ', p.modelFile ? formatBytes(p.modelFile.size) : '') +
+        (used.length ? linkBadgeHtml('lb-used', '使用作品 ' + used.length + '件') : '') +
+        (commentCount ? linkBadgeHtml('lb-comment', 'コメント ' + commentCount + '件') : '') +
+        (hasText(p.memo) ? linkBadgeHtml('lb-memo', '説明あり') : ''),
+      afterHtml: rowTagsHtml(p.tags)
+    });
   }
 
   function wireModelRows(container) {
@@ -21765,7 +21802,7 @@ const PrLocal = new PrLocalApp();
     const dl = document.getElementById('dl_model_base');
     if (dl) {
       const bases = sortJa(Array.from(new Set(PostStore.models().map(modelBaseOf).filter(Boolean))));
-      dl.innerHTML = bases.map(function (b) { return '<option value="' + escapeHtml(b) + '"></option>'; }).join('');
+      dl.innerHTML = datalistOptionsHtml(bases);
       fillDatalist('dl_model_base_form', MODEL_BASE_PRESETS.concat(bases.filter(function (b) { return MODEL_BASE_PRESETS.indexOf(b) === -1; })));
     }
   }
@@ -21796,9 +21833,7 @@ const PrLocal = new PrLocalApp();
     const cloud = document.getElementById('mBrowseTagCloud');
     const tags = modelBrowseTagPool();
     Object.keys(mTagStates).forEach(function (t) { if (tags.indexOf(t) === -1) delete mTagStates[t]; });
-    cloud.innerHTML = tagDisplayOrder('modelBrowse', tags, mTagStates).map(function (t) {
-      return '<span class="tag-pill' + (mTagStates[t] ? ' state-include' : '') + '" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>';
-    }).join('') || '<span style="color:var(--ink-dim); font-size:12px; font-family:inherit;">タグはまだありません</span>';
+    cloud.innerHTML = tagCloudHtml(tagDisplayOrder('modelBrowse', tags, mTagStates), function (t) { return !!mTagStates[t]; });
     cloud.querySelectorAll('.tag-pill').forEach(function (pill) {
       pill.addEventListener('click', function () {
         const t = pill.dataset.tag;
@@ -22243,23 +22278,18 @@ const PrLocal = new PrLocalApp();
   function dlModelRowHtml(e, i, opts) {
     opts = opts || {};
     const recent = e.posts.slice().sort(newestFirst)[0];
-    const thumbHtml = opts.thumbHtml || thumbHtmlOf(pickThumbWork(thumbCandidates(e.posts, e.thumbs), opts.usedThumbIds));
-    return '<div class="row prompt-row model-row" data-dl-i="' + i + '">' +
-      (opts.counts === false ? '' : '<div class="row-counts">' + countBadgesHtml(e.post, { likeOnly: true }) + '</div>') +
-      '<div class="row-main">' +
-        thumbHtml +
-        '<div class="row-body">' +
-          '<div class="row-title">' + escapeHtml(e.name) + '</div>' +
-          '<div class="row-meta">' +
-            modelKindBadgeHtml(e.kind) +
-            '<span>追加日: ' + formatDateTime(e.post.timestamp) + '</span>' +
-            '<span>最終使用: ' + formatDateTime(recent.timestamp) + '</span>' +
-            (e.baseModel ? '<span>ベースモデル: ' + escapeHtml(e.baseModel) + '</span>' : '') +
-            '<span class="row-link-badge lb-used">使用作品 ' + e.posts.length + '件</span>' +
-          '</div>' +
-        '</div>' +
-      '</div>' +
-    '</div>';
+    return listRowHtml({
+      cls: 'prompt-row model-row',
+      attrsHtml: dataAttrsHtml({ 'dl-i': String(i) }),
+      countsHtml: opts.counts === false ? null : countBadgesHtml(e.post, { likeOnly: true }),
+      thumbHtml: opts.thumbHtml || thumbHtmlOf(pickThumbWork(thumbCandidates(e.posts, e.thumbs), opts.usedThumbIds)),
+      titleHtml: escapeHtml(e.name),
+      metaHtml: modelKindBadgeHtml(e.kind) +
+        '<span>追加日: ' + formatDateTime(e.post.timestamp) + '</span>' +
+        '<span>最終使用: ' + formatDateTime(recent.timestamp) + '</span>' +
+        metaItemHtml('ベースモデル: ', e.baseModel) +
+        linkBadgeHtml('lb-used', '使用作品 ' + e.posts.length + '件')
+    });
   }
 
   function openDlModelModal(e) {
@@ -22519,8 +22549,8 @@ const PrLocal = new PrLocalApp();
           '<button class="modal-close" type="button" id="modalCloseBtn">✕ 閉じる</button>' +
         '</div>' +
       '</div>' +
-      '<div class="modal-meta"><span>' + formatDateTime(p.timestamp) + '</span><span class="meta-author">投稿者: ' + authorHtml(p) + '</span></div>' +
-      '<div class="modal-tags-row"><div class="row-tags">' + sortJa((p.tags || []).slice()).map(function (t) { return '<span class="tag" data-tag="' + escapeHtml(t) + '">' + escapeHtml(t) + '</span>'; }).join('') + '</div>' +
+      '<div class="modal-meta">' + dateAuthorMetaHtml(p) + '</div>' +
+      '<div class="modal-tags-row">' + rowTagsHtml(p.tags, { keepEmpty: true }) +
       '<div class="modal-counts">' + modelCountsHtml(p) + '</div></div>' +
       fileBlock +
       (specs ? '<div class="detail-block"><div class="label">モデル情報</div><div class="settings-table model-spec-table">' + specs + '</div></div>' : '') +
@@ -23255,7 +23285,7 @@ const PrLocal = new PrLocalApp();
           unhideBtn + '</div></div>';
       }
       const thumb = p.imageUrl
-        ? '<div class="row-thumb' + (p.type === 'video' ? ' is-video' : '') + '">' + imageTag(p.imageUrl, { size: 'w320', lazy: true, alt: '' }) + '</div>'
+        ? rowThumbHtml(p.imageUrl, { video: p.type === 'video', alt: '' })
         : '';
       return '<div class="row hidden-row"><div class="row-main">' +
         thumb +
