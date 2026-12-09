@@ -1419,6 +1419,27 @@ background:var(--surface); color:var(--ink-dim); cursor:pointer; font-size:12.5p
 .opt-group{ display:none; }
 .opt-group.active{ display:block; }
 .opt-group-note{ font-size:11.5px; color:var(--ink-dim); margin:2px 2px 8px; line-height:1.6; }
+.help-menu-wrap{ position: relative; display: inline-flex; }
+.help-menu{
+display: none; position: absolute; right: 0; top: calc(100% + 6px);
+flex-direction: column; gap: 2px; min-width: 150px; padding: 6px;
+background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+z-index: 70;
+}
+.help-menu-wrap.open .help-menu{ display: flex; }
+.help-menu-item{
+text-align: left; white-space: nowrap; cursor: pointer;
+background: none; border: 0; border-radius: 8px;
+color: var(--ink); font-family: var(--font); font-size: 13px; padding: 9px 12px;
+}
+.help-menu-item:hover{ background: var(--accent-dim); color: var(--accent); }
+.help-menu-item.active{ color: var(--accent); font-weight: 600; }
+body.top-compact .help-menu-wrap{ flex: 1 1 auto; }
+body.top-compact .help-menu-wrap > .admin-btn{ width: 100%; }
+@media (max-width: 680px){
+.help-menu-wrap{ flex: 1 1 auto; }
+.help-menu-wrap > .admin-btn{ width: 100%; }
+}
 body.opt-no-like .sort-chip[data-field="likeCount"],
 body.opt-no-likecount .sort-chip[data-field="likeCount"]{ display:none; }
 body.opt-no-dlcount .sort-chip[data-field="downloadCount"]{ display:none; }
@@ -1447,8 +1468,9 @@ body.opt-no-tab-browse .tab-btn[data-tab="browse"],
 body.opt-no-tab-prompt .tab-btn[data-tab="promptBrowse"],
 body.opt-no-tab-request .tab-btn[data-tab="requestBrowse"],
 body.opt-no-tab-databank .tab-btn[data-tab="databank"],
-body.opt-no-tab-usage .tab-btn[data-tab="usage"],
-body.opt-no-tab-guide .tab-btn[data-tab="guide"]{ display:none; }
+body.opt-no-tab-usage [data-help-tab="usage"],
+body.opt-no-tab-guide [data-help-tab="guide"],
+body.opt-no-tab-usage.opt-no-tab-guide .help-menu-wrap{ display:none; }
 body.opt-no-tab-link .link-only{ display:none !important; }
 .admin-only{ display:none; }
 body.admin-on .admin-only{ display:inline-flex; }
@@ -2599,7 +2621,7 @@ background: var(--control-hover); border-color: transparent; color: var(--ink);
 }
 .tab-btn, .tab-more-btn, .post-mode-btn{ color: var(--ink-dim); border-radius: var(--radius-s); }
 .tab-btn.active, .post-mode-btn.active, .opt-group-tab.active, .tabs.show-more .tab-more-btn{ background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.tab-more-menu, .dl-menu{ border: none; border-radius: var(--radius-l); box-shadow: var(--shadow-high); }
+.tab-more-menu, .dl-menu, .help-menu{ border: none; border-radius: var(--radius-l); box-shadow: var(--shadow-high); }
 .admin-btn, .btn-ghost, .modal-close, .search-toggle-btn{ border-radius: var(--radius-s); }
 .admin-btn.on, .service-toggle button.active, .tag-index-tab.active{ background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .btn-ghost.btn-danger{ background: transparent; border-color: var(--danger); color: var(--danger); }
@@ -2778,6 +2800,13 @@ font: inherit; font-size: 13px; cursor: pointer;
       <button class="admin-btn" type="button" id="likedListBtn" title="グッドを押した作品を一覧で表示します">グッド一覧</button>
       <button class="admin-btn" type="button" id="announceListBtn">お知らせ</button>
       <button class="admin-btn" type="button" id="adminBtn">管理画面</button>
+      <div class="help-menu-wrap" id="helpMenuWrap">
+        <button class="admin-btn" type="button" id="helpBtn" aria-haspopup="true" aria-expanded="false">ヘルプ</button>
+        <div class="help-menu" id="helpMenu" role="menu">
+          <button type="button" class="help-menu-item" data-help-tab="usage" role="menuitem">使い方</button>
+          <button type="button" class="help-menu-item" data-help-tab="guide" role="menuitem">環境構築</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -2794,8 +2823,6 @@ font: inherit; font-size: 13px; cursor: pointer;
       <button class="tab-btn" data-tab="databank">プロンプト集計</button>
       <button class="tab-btn" data-tab="board">掲示板</button>
       <button class="tab-btn link-only" data-tab="links">リンク</button>
-      <button class="tab-btn" data-tab="usage">使い方</button>
-      <button class="tab-btn" data-tab="guide">環境構築</button>
     </div>
     <div class="tab-more-wrap" id="tabMoreWrap">
       <button type="button" class="tab-more-btn" id="tabMoreBtn" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">☰</span> その他</button>
@@ -3760,7 +3787,7 @@ font: inherit; font-size: 13px; cursor: pointer;
         <div class="num">2</div>
         <div class="body">
           <strong>見る</strong><br>
-          「画像投稿一覧」でみんなの作品をチェック。クリックで詳細が開き、プロンプトはコピーボタンでそのまま使えます。
+          「画像」タブでみんなの作品をチェック。クリックで詳細が開き、プロンプトはコピーボタンでそのまま使えます。詳細を閉じるときは、ブラウザやスマホの「戻る」でも閉じられます。
         </div>
       </div>
       <div class="guide-step">
@@ -3774,11 +3801,11 @@ font: inherit; font-size: 13px; cursor: pointer;
         <div class="num">4</div>
         <div class="body">
           <strong>リアクションする</strong><br>
-          <span class="opt-only-like">気に入った作品にはグッドボタンを押せます。</span><span class="opt-only-comment">コメントで感想を伝えることもできます。</span>詳細画面からは画像のダウンロードや、共有URLのコピーができます。
+          <span class="opt-only-like">気に入った作品にはグッドボタンを押せます。</span><span class="opt-only-comment">コメントで感想を伝えることもできます。</span>詳細画面からは画像のダウンロードや、その作品を直接開けるURLのコピー(「共有」)ができます。
         </div>
       </div>
       <div class="guide-note">
-        ここまでできれば十分に使えます。以下は「もっと使いこなしたい人向け」の全機能の説明です。気になったところだけ読んでください。
+        ここまでできれば十分に使えます。以下は「もっと使いこなしたい人向け」の全機能の説明です。気になったところだけ読んでください。この説明は、いつでも右上の「ヘルプ」→「使い方」から開けます。
       </div>
     </section>
 
@@ -3791,11 +3818,11 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item">
         <div class="feature-name">画像投稿</div>
-        <div class="feature-desc">生成した画像に、プロンプト・生成設定・タグ・メモを付けて共有します。「画像投稿一覧」タブに並びます。</div>
+        <div class="feature-desc">生成した画像に、プロンプト・生成設定・タグ・メモを付けて共有します。「画像」タブに並びます。</div>
       </div>
       <div class="feature-item video-only">
         <div class="feature-name">動画投稿</div>
-        <div class="feature-desc">生成した動画を、画像投稿と同じようにプロンプト・タグ・ジャンル等を付けて共有します。動画をドロップすると、ファイルから読み取れる<strong>解像度・FPS・フレーム数</strong>が自動で入ります(動画にはプロンプトを埋め込む仕組みが無いため、モデル名などは手入力です)。「動画投稿一覧」タブに並びます。<strong>GIFアニメも同じ「動画」タブから投稿できます</strong>(動画プレイヤーを使わず画像としてそのまま表示されるので、すぐに表示され、アニメーションもそのまま動きます)。</div>
+        <div class="feature-desc">生成した動画を、画像投稿と同じようにプロンプト・タグ・ジャンル等を付けて共有します。動画をドロップすると、ファイルから読み取れる<strong>解像度・FPS・フレーム数</strong>が自動で入ります(動画にはプロンプトを埋め込む仕組みが無いため、モデル名などは手入力です)。「動画」タブに並びます。<strong>GIFアニメも同じ「動画」タブから投稿できます</strong>(動画プレイヤーを使わず画像としてそのまま表示されるので、すぐに表示され、アニメーションもそのまま動きます)。</div>
       </div>
       <div class="feature-item novel-only">
         <div class="feature-name">ノベルゲーム投稿</div>
@@ -3807,11 +3834,11 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item">
         <div class="feature-name">リクエストの投稿</div>
-        <div class="feature-desc">「こういう画像を作ってほしい」という依頼を出せます。参考資料の画像も添付できます。「リクエスト一覧」タブに並びます。</div>
+        <div class="feature-desc">「こういう画像を作ってほしい」という依頼を出せます。参考資料の画像も添付できます。「リクエスト」タブに並びます。</div>
       </div>
       <div class="feature-item fixrequest-only">
         <div class="feature-name">修正依頼の投稿</div>
-        <div class="feature-desc">すでにある画像に対して「ここをこう直してほしい」という依頼を出せます。「修正依頼一覧」タブに並びます。</div>
+        <div class="feature-desc">すでにある画像に対して「ここをこう直してほしい」という依頼を出せます。「修正依頼」タブに並びます。</div>
       </div>
       <div class="guide-note">
         投稿どうしは「紐づけ」でつながります。たとえば画像を投稿するときに「ベースにしたプロンプト例」を選んでおくと、そのプロンプト例の詳細を開いたときに、それをベースに作られた画像作品が一覧で表示されます。プロンプト例をタグのように使って作品を探せる、ということです。<span class="novel-only">ノベルゲームも同じで、投稿時に「参考にした投稿作品」で画像作品を選んでおくと、その画像の詳細に「この作品を使ったノベルゲーム」としてぶら下がります。</span>
@@ -3825,11 +3852,11 @@ font: inherit; font-size: 13px; cursor: pointer;
         <div class="feature-desc">作品や依頼を投稿するタブです。上部のボタンで「画像を投稿」<span class="video-only">「動画を投稿」</span><span class="novel-only">「ノベルゲームを投稿」</span>「プロンプト例を投稿」「リクエストを投稿」<span class="fixrequest-only">「修正依頼を投稿」</span>を切り替えます。</div>
       </div>
       <div class="feature-item opt-only-tab-browse">
-        <div class="feature-name">画像投稿一覧</div>
-        <div class="feature-desc">投稿された画像作品が並びます。リスト表示とパネル表示を切り替えられ、並び順・絞り込み・キーワード検索・タグで探せます。</div>
+        <div class="feature-name">画像</div>
+        <div class="feature-desc">投稿された画像作品が並びます。サイトを開いたときに最初に出るタブです。リスト表示とパネル表示を切り替えられ、並び順・絞り込み・キーワード検索・タグで探せます。</div>
       </div>
       <div class="feature-item video-only">
-        <div class="feature-name">動画投稿一覧</div>
+        <div class="feature-name">動画</div>
         <div class="feature-desc">投稿された動画作品が並びます。サムネイルの▶印が目印で、開くとその場で再生できます。</div>
       </div>
       <div class="feature-item novel-only">
@@ -3845,11 +3872,11 @@ font: inherit; font-size: 13px; cursor: pointer;
         <div class="feature-desc">みんなが共有した自作の LoRA・Checkpoint・GGUF などのモデルファイルが並びます。詳細を開くと「ダウンロード」ボタンからファイルを保存でき、そのモデルを使った投稿作品も一覧で見られます。投稿は投稿タブの「モデルを投稿」から行います(1ファイル10GBまで。大きいファイルは送信に時間がかかるので、送信が終わるまで画面を閉じないでください)。</div>
       </div>
       <div class="feature-item opt-only-tab-request">
-        <div class="feature-name">リクエスト一覧</div>
+        <div class="feature-name">リクエスト</div>
         <div class="feature-desc">「こういう画像が見たい」という依頼が並びます。誰かが応えて投稿すると、その依頼の詳細に作品がまとまって表示されます。</div>
       </div>
       <div class="feature-item fixrequest-only">
-        <div class="feature-name">修正依頼一覧</div>
+        <div class="feature-name">修正依頼</div>
         <div class="feature-desc">「この画像のここを直してほしい」という依頼が並びます。対応した作品は依頼の詳細にまとまって表示されます。</div>
       </div>
       <div class="feature-item opt-only-tab-databank">
@@ -3868,13 +3895,17 @@ font: inherit; font-size: 13px; cursor: pointer;
         <div class="feature-name">お知らせ</div>
         <div class="feature-desc">運営からのお知らせがあるときは、タイトル直下に未読のお知らせが1件ずつ縦に並んで表示されます（画面が埋まらないよう、ここに常時出るのは新しい3件までです）。各行の「既読」ボタンを押すまで消えないので、見落としません。行をクリックすると、そのお知らせの全文モーダルが開きます（画像が添付されていれば一緒に表示）。ヘッダー右上の「お知らせ」ボタンを押すと、これまでのお知らせをタイトルと投稿日時の一覧で確認でき、項目をクリックすると全文を読み返せます。既読にするのは各行の「既読」ボタンから行います。</div>
       </div>
-      <div class="feature-item opt-only-tab-usage">
-        <div class="feature-name">本ツールの使い方</div>
-        <div class="feature-desc">このページです。いちばん下に管理者への連絡フォームがあります。</div>
+      <div class="feature-item link-only">
+        <div class="feature-name">リンク</div>
+        <div class="feature-desc">関連サイトや資料へのリンク集です。リンクの追加・編集は管理者が行います。</div>
       </div>
-      <div class="feature-item opt-only-tab-guide">
-        <div class="feature-name">はじめてガイド</div>
-        <div class="feature-desc">自分のパソコンで画像生成を始めるまでの手順(ソフトの導入・モデルの入手・初回生成)をまとめた別記事です。</div>
+      <div class="feature-item">
+        <div class="feature-name">新着の表示</div>
+        <div class="feature-desc">前回開いたときより後に増えた投稿があると、タブの右上に赤い「＋N」が出ます(N は増えた件数)。そのタブを開くと消えます。掲示板では、新しい書き込みがあるスレッドに「未読」の印が付きます。</div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-name">ヘルプ</div>
+        <div class="feature-desc">右上の「管理画面」の右にある「ヘルプ」を押すと、<span class="opt-only-tab-usage">「使い方」(このページ。いちばん下に管理者への連絡フォームがあります)</span><span class="opt-only-tab-guide">と「環境構築」(自分のパソコンやNovelAIで画像・動画を作り始めるまでの手順、プロンプトの書き方、ローカルLLMでプロンプトを考えてもらう方法をまとめた記事)</span>を開けます。</div>
       </div>
     </section>
 
@@ -3947,7 +3978,7 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item opt-only-link-reference">
         <div class="feature-name">参考にした投稿作品(画像 → 画像・1件のみ)</div>
-        <div class="feature-desc">「この作品を参考にして作りました」という関係です。投稿フォームの「参考作品を選択」から選びます。親子紐づけと違って<strong>子作品にはならない</strong>ので、あなたの投稿はこれまでどおり画像投稿一覧に表示されます。指定すると、あなたの投稿の詳細画面の下部に「参考にした投稿作品」として元の作品が一覧でぶら下がり、そこから元の作品をすぐ開けます。逆に、参考にされた側の作品の詳細下部には「この作品を参考にした投稿」が一覧で表示されます。</div>
+        <div class="feature-desc">「この作品を参考にして作りました」という関係です。投稿フォームの「参考作品を選択」から選びます。親子紐づけと違って<strong>子作品にはならない</strong>ので、あなたの投稿はこれまでどおり画像タブの一覧に表示されます。指定すると、あなたの投稿の詳細画面の下部に「参考にした投稿作品」として元の作品が一覧でぶら下がり、そこから元の作品をすぐ開けます。逆に、参考にされた側の作品の詳細下部には「この作品を参考にした投稿」が一覧で表示されます。</div>
       </div>
       <div class="feature-item opt-only-link-request">
         <div class="feature-name">応えるリクエスト(画像 → リクエスト・1件のみ)</div>
@@ -3978,7 +4009,7 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item">
         <div class="feature-name">タグで絞込</div>
-        <div class="feature-desc">タグはクリックでON/OFF。こちらも AND / OR / NOT を切り替えられます。タグクラウドは1行だけ表示されますが、右端の「全て表示」で全タグの一覧を開けます。選んだタグは必ず先頭に並ぶので、1行に収まらなくても見失いません。</div>
+        <div class="feature-desc">タグはクリックでON/OFF。こちらも AND / OR / NOT を切り替えられます。タグクラウドは1行だけ表示されますが、右端の「全て表示」で全タグの一覧を開けます。全タグの一覧は「英数字 / 日本語」に分かれ、本の索引のように先頭の文字(あ・か・さ…/A・B・C…)ごとの見出しで区切られています。選んだタグは必ず先頭に並ぶので、1行に収まらなくても見失いません。</div>
       </div>
       <div class="feature-item">
         <div class="feature-name">研究作品</div>
@@ -3990,7 +4021,7 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item">
         <div class="feature-name">リスト表示 / パネル表示</div>
-        <div class="feature-desc">画像投稿一覧では表示形式を切り替えられます。パネル表示は画像を元の縦横比のまま敷き詰める形式で、隣の「表示サイズ」スライダーで大きさを調整できます。</div>
+        <div class="feature-desc">画像タブでは表示形式を切り替えられます。パネル表示は画像を元の縦横比のまま敷き詰める形式で、隣の「表示サイズ」スライダーで大きさを調整できます。</div>
       </div>
       <div class="feature-item">
         <div class="feature-name">子を非表示 / 子も全て表示</div>
@@ -3998,11 +4029,15 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item fixrequest-only">
         <div class="feature-name">修正依頼作品も表示</div>
-        <div class="feature-desc">通常は画像投稿一覧に並ばない修正依頼の投稿も、このボタンを押すと一緒に表示されます。</div>
+        <div class="feature-desc">通常は画像タブに並ばない修正依頼の投稿も、このボタンを押すと一緒に表示されます。</div>
       </div>
       <div class="feature-item">
         <div class="feature-name">回答済み<span class="fixrequest-only">・対応済み</span>で絞る</div>
-        <div class="feature-desc">リクエスト一覧<span class="fixrequest-only">・修正依頼一覧</span>の並び順チップの末尾には3段階のチップがあり、押すたびに「全件 → 応えられたものだけ → まだ応えられていないものだけ」と切り替わります。まだ誰も応えていない依頼を探すときに便利です。</div>
+        <div class="feature-desc">リクエスト<span class="fixrequest-only">・修正依頼</span>タブの並び順チップの末尾には3段階のチップがあり、押すたびに「全件 → 応えられたものだけ → まだ応えられていないものだけ」と切り替わります。まだ誰も応えていない依頼を探すときに便利です。</div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-name">サムネイルの拡大プレビュー</div>
+        <div class="feature-desc">パソコンでは、一覧(リスト表示)や添付画像のサムネイルにマウスを乗せると、少し大きな画像がマウスの横に出ます。開かずに中身を確かめたいときに便利です。</div>
       </div>
       <div class="feature-item">
         <div class="feature-name">先頭に戻る</div>
@@ -4014,8 +4049,12 @@ font: inherit; font-size: 13px; cursor: pointer;
       <h2>詳細画面でできること</h2>
       <div class="guide-step">
         <div class="body">
-          一覧の作品をクリックすると詳細画面が開きます。閉じるときは右上の「✕ 閉じる」、背景のクリック、または <code>Esc</code> キーです。
+          一覧の作品をクリックすると詳細画面が開きます。閉じるときは右上の「✕ 閉じる」、背景のクリック、<code>Esc</code> キー、またはブラウザ・スマホの「戻る」です。
         </div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-name">前後の作品へ移る</div>
+        <div class="feature-desc">画面の横に余白があるときは、詳細の左右に「‹」「›」のボタンが出て、一覧で前後に並んでいる作品へそのまま移れます。キーボードでは <code>↑</code> <code>↓</code> で前後の作品、<code>←</code> <code>→</code> で差分(1・2…)を切り替えられます(全画面の画像表示でも同じです)。</div>
       </div>
       <div class="feature-item">
         <div class="feature-name">画像の拡大表示</div>
@@ -4047,7 +4086,15 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item">
         <div class="feature-name">共有</div>
-        <div class="feature-desc">その作品を直接開けるURLをコピーできます。リンクを送られた人は、開いた瞬間にその作品の詳細が表示されます。管理者に投稿について連絡するときも、このURLを添えると確実です。</div>
+        <div class="feature-desc">その作品を直接開けるURLをコピーできます。リンクを送られた人は、開いた瞬間にその作品の詳細が表示されます(閉じるとその作品のタブの一覧に戻ります)。管理者に投稿について連絡するときも、このURLを添えると確実です。詳細を開いている間はブラウザのアドレス欄も同じURLになっているので、そこからコピーしてもかまいません。</div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-name">設定JSON</div>
+        <div class="feature-desc">「設定関係」の見出しの右にある「設定JSON」で、タイトル・タグ・プロンプト・生成設定を1つの JSON ファイルにまとめて保存できます。</div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-name">関連作品</div>
+        <div class="feature-desc">詳細のいちばん下に、タグとプロンプトがよく似ている作品が「一致率 ○%」付きで最大12件並びます。似た雰囲気の作品を探すときに使えます。</div>
       </div>
       <div class="feature-item opt-only-like">
         <div class="feature-name">グッド</div>
@@ -4103,14 +4150,14 @@ font: inherit; font-size: 13px; cursor: pointer;
       </div>
       <div class="feature-item">
         <div class="feature-name">依頼を探す</div>
-        <div class="feature-desc">投稿した依頼は「修正依頼一覧」タブに並びます。「対応済み」チップで、まだ誰も応えていない依頼だけを表示できます。</div>
+        <div class="feature-desc">投稿した依頼は「修正依頼」タブに並びます。「対応済み」チップで、まだ誰も応えていない依頼だけを表示できます。</div>
       </div>
       <div class="feature-item">
         <div class="feature-name">依頼に応える</div>
         <div class="feature-desc">直した画像を投稿するときに「対応する修正依頼」でその依頼を選ぶと紐づき、依頼の詳細に対応作品としてまとめて表示されます。</div>
       </div>
       <div class="guide-note">
-        修正依頼の投稿は、通常は画像投稿一覧には並びません。一覧上部の「修正依頼作品も表示」を押すと一緒に表示できます。
+        修正依頼の投稿は、通常は画像タブには並びません。一覧上部の「修正依頼作品も表示」を押すと一緒に表示できます。
       </div>
     </section>
 
@@ -4138,7 +4185,7 @@ font: inherit; font-size: 13px; cursor: pointer;
         <div class="feature-desc">各スレッドに <img class="inline-icon" src="images/thumb_up.png" alt="グッド"> / <img class="inline-icon" src="images/thumb_down.png" alt="バッド"> を付けられます。1端末につき1票で、押し直せば取り消しや切り替えができます。</div>
       </div>
       <div class="guide-note">
-        投稿の削除は管理者のみが行えます。スレッドを削除すると、そのスレッドへの返信もまとめて削除されます。取り消したい書き込みがある場合は、このページ下部の連絡フォームからお知らせください。
+        投稿の削除は管理者のみが行えます。スレッドを削除すると、そのスレッドへの返信もまとめて削除されます。取り消したい書き込みがある場合は、「ヘルプ」→「使い方」のいちばん下にある連絡フォームからお知らせください。
       </div>
     </section>
 
@@ -4181,7 +4228,7 @@ font: inherit; font-size: 13px; cursor: pointer;
 
       <div class="qa-item opt-only-link-parent">
         <div class="qa-q">同じ設定で生成した画像が何枚もあります。全部投稿してもいいですか？</div>
-        <div class="qa-a">はい。ただし一覧が同じような作品であふれないように「親子紐づけ」を使ってください。まず1枚を普通に投稿し、2枚目以降は画像投稿フォームの「親にする投稿作品」でその作品を選んで投稿します。子になった作品は画像投稿一覧には表示されず、親の詳細を開くと「この作品のバリエーション」として下に一覧表示され、クリックで詳細を見られます。なお、既定では子の作品も一覧(パネル表示を含む)にすべて表示されており、一覧上部のボタン(「子を非表示」)を押すと親だけの表示に切り替えられます。</div>
+        <div class="qa-a">はい。ただし一覧が同じような作品であふれないように「親子紐づけ」を使ってください。まず1枚を普通に投稿し、2枚目以降は画像投稿フォームの「親にする投稿作品」でその作品を選んで投稿します。子になった作品は親の下にまとまり、親の詳細を開くと「この作品のバリエーション」として下に一覧表示され、クリックで詳細を見られます。なお、既定では子の作品も一覧(パネル表示を含む)にすべて表示されており、一覧上部のボタン(「子を非表示」)を押すと親だけの表示に切り替えられます。</div>
       </div>
 
       <div class="qa-item">
@@ -4221,12 +4268,12 @@ font: inherit; font-size: 13px; cursor: pointer;
 
       <div class="qa-item opt-only-tab-databank">
         <div class="qa-q">プロンプト集計の日本語訳が「—」だったり、意味が変だったりします。</div>
-        <div class="qa-a">日本語訳は自動翻訳をもとに用意しており、新しく使われた語は少し時間をおくと自動で埋まります(「—」は未登録の状態です)。訳が不自然な語や、もっと良い訳・関連キーワードを足したい場合は、管理者が辞書を直接直せます。気になる訳があれば使い方タブ下部の連絡フォームから管理者へ知らせてください。</div>
+        <div class="qa-a">日本語訳は自動翻訳をもとに用意しており、新しく使われた語は少し時間をおくと自動で埋まります(「—」は未登録の状態です)。訳が不自然な語や、もっと良い訳・関連キーワードを足したい場合は、管理者が辞書を直接直せます。気になる訳があれば「ヘルプ」→「使い方」のいちばん下にある連絡フォームから管理者へ知らせてください。</div>
       </div>
 
       <div class="qa-item fixrequest-only">
         <div class="qa-q">生成した画像を直してほしいときは？</div>
-        <div class="qa-a">投稿タブの「修正依頼を投稿」から、直してほしい画像と「修正依頼の具体的な内容」を書いて投稿してください。投稿した依頼は「修正依頼一覧」タブに並びます。依頼に応えるときは、画像を投稿する際に「対応する修正依頼」でその依頼を選ぶと紐づき、依頼の詳細ページに対応作品としてまとめて表示されます。なお修正依頼の投稿は画像投稿一覧には並びません(一覧上部の「修正依頼作品も表示」を押すと一緒に表示できます)。</div>
+        <div class="qa-a">投稿タブの「修正依頼を投稿」から、直してほしい画像と「修正依頼の具体的な内容」を書いて投稿してください。投稿した依頼は「修正依頼」タブに並びます。依頼に応えるときは、画像を投稿する際に「対応する修正依頼」でその依頼を選ぶと紐づき、依頼の詳細ページに対応作品としてまとめて表示されます。なお修正依頼の投稿は画像タブには並びません(一覧上部の「修正依頼作品も表示」を押すと一緒に表示できます)。</div>
       </div>
 
       <div class="qa-item opt-only-like">
@@ -4241,12 +4288,17 @@ font: inherit; font-size: 13px; cursor: pointer;
 
       <div class="qa-item">
         <div class="qa-q">投稿が一覧から消えました。</div>
-        <div class="qa-a">親作品に紐づけた「子」の投稿<span class="fixrequest-only">や修正依頼の投稿</span>は、既定では一覧に出ません。既定では一覧に表示されています。もし見当たらない場合は、一覧上部のボタンが「子も全て表示」になっていないか(=親だけの表示になっていないか)確認してください<span class="fixrequest-only">。「修正依頼作品も表示」も同様です</span>。<span class="opt-only-dislike">また、バッドが規定数に達した投稿は自動的に非表示になります。</span>それでも見つからない場合は、管理者が削除した可能性があります。</div>
+        <div class="qa-a">親作品に紐づけた「子」の投稿は、既定では一覧に表示されています。見当たらない場合は、一覧上部のボタンが「子も全て表示」になっていないか(=「子を非表示」が効いて親だけの表示になっていないか)確認してください。<span class="fixrequest-only">修正依頼の投稿は既定では一覧に出ないので、「修正依頼作品も表示」を押してください。</span>絞り込み・キーワード・タグの条件が残っていないかも確かめてください(検索エリアを隠していると気づきにくいです)。<span class="opt-only-dislike">また、バッドが規定数に達した投稿は自動的に非表示になります。</span>それでも見つからない場合は、管理者が削除した可能性があります。</div>
+      </div>
+
+      <div class="qa-item">
+        <div class="qa-q">タブを切り替えるとアドレスの末尾が変わります。</div>
+        <div class="qa-a">開いているタブと作品を、アドレスの <code>#</code> のあとに書いています(例: 画像タブは <code>#image</code>、動画タブは <code>#video</code>、作品を開いているときは <code>#image/作品の番号</code>)。そのアドレスを保存したり人に送ったりすれば、同じタブ・同じ作品がそのまま開きます。末尾が何もないアドレスで開いたときは画像タブです。ブラウザやスマホの「戻る」を押すと、詳細を開いているときは詳細だけが閉じ、そうでなければ前に見ていたタブへ戻ります。</div>
       </div>
 
       <div class="qa-item">
         <div class="qa-q">共有URLを送ったのに、相手の画面で作品が開きません。</div>
-        <div class="qa-a">その投稿が削除されている場合や、URLが途中で切れている場合に起こります。詳細画面の「共有」ボタンで取得したURLをそのまま貼り付けて送ってください。</div>
+        <div class="qa-a">その投稿が削除されている場合や、URLが途中で切れている場合に起こります。詳細画面の「共有」ボタンで取得したURL(またはアドレス欄のURL)をそのまま貼り付けて送ってください。以前の形のURL(末尾が <code>?p=…</code>)もそのまま開けます。</div>
       </div>
 
       <div class="qa-item">
@@ -5808,6 +5860,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
     </section>
 
     </div>
+    </div>
 
     <div id="guideLlm" class="guide-variant" style="display:none;">
     <nav class="guide-toc" aria-label="ローカルLLMガイド目次">
@@ -5855,7 +5908,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
       <div class="guide-step">
         <div class="body">
           <strong>重要な注意点:</strong> 画像を理解するには <strong>画像認識(Vision)に対応したモデル</strong>が必要。テキストだけのモデルでは画像を渡しても読めない。STEP 2でここを間違えないこと。
-          <div class="guide-warn"><strong>Bionicはまだ初期プレビュー版。</strong>更新が速く、画面の名称や配置がこの手順と変わっている可能性がある。見当たらない項目があれば、近い名前の設定を探すか公式ドキュメントを確認すること。</div>
+          <div class="guide-warn"><strong>Bionicは更新がとても速い</strong>(2026年12月時点で 1.2 系)。画面の名称や配置がこの手順と変わっている可能性がある。見当たらない項目があれば、近い名前の設定を探すか公式ドキュメントを確認すること。</div>
         </div>
       </div>
     </section>
@@ -5887,8 +5940,8 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
       <div class="guide-step">
         <div class="num">1</div>
         <div class="body">
-          <a href="https://lmstudio.ai/" target="_blank" rel="noopener">LM Studio公式サイト</a> から <strong>LM Studio Bionic</strong> をダウンロードしてインストールする。<strong>アカウント登録もAPIキーも不要</strong>で、インストールすればそのまま使える。
-          <div class="guide-note">従来の「LM Studio」とは別アプリ。すでにLM Studioを入れていても、Bionicは別途インストールする。<strong>2つは同時に起動できない</strong>ので、Bionicを使うときはLM Studio本体を終了しておく。</div>
+          <a href="https://lmstudio.ai/" target="_blank" rel="noopener">LM Studio公式サイト</a> から <strong>LM Studio Bionic</strong> をダウンロードしてインストールする。Windows(x64 / ARM64)・Mac(Apple シリコン)・Linux 版がある。<strong>手元のPCでモデルを動かすだけなら、アカウント登録もAPIキーも不要</strong>。ログインや有料プラン(クレジット)が要るのは、クラウド上のモデルを使うときだけ。
+          <div class="guide-note">従来の「LM Studio」とは別アプリ。すでにLM Studioを入れていても、Bionicは別途インストールする。以前は2つを同時に起動できなかったが、<strong>Bionic 1.1.8 以降と LM Studio 0.4.26 以降なら同時に起動できる</strong>(このときBionicはLM Studioの仕組みでモデルを動かす)。古い版で起動しないときは、両方を最新に更新するか、片方を終了する。</div>
         </div>
       </div>
       <div class="guide-step">
@@ -5904,7 +5957,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
       <div class="guide-step">
         <div class="num">1</div>
         <div class="body">
-          Bionicのモデル選択画面(またはモデル管理画面)から、モデルを<strong>検索してダウンロード</strong>する。ここで<strong>必ず画像認識に対応したモデルを選ぶ</strong>。対応モデルには <strong>Vision</strong> / <strong>VL</strong> / <strong>マルチモーダル</strong> といった表記や、目のようなアイコンが付いていることが多い。
+          Bionicの設定の「ローカルモデル」→「探す(Explore)」(版によってはモデル選択画面)から、モデルを<strong>検索してダウンロード</strong>する。ここで<strong>必ず画像認識に対応したモデルを選ぶ</strong>。対応モデルには <strong>Vision</strong> / <strong>VL</strong> / <strong>マルチモーダル</strong> といった表記や、目のようなアイコンが付いていることが多い。
           <div class="guide-warn"><strong>ここが一番の詰まりどころ。</strong>テキスト専用モデルを入れてしまうと、画像をドロップしても「画像が読めない」という結果になる。モデル名や説明に画像対応の記載があるか確認してから落とすこと。</div>
         </div>
       </div>
@@ -5928,7 +5981,7 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
       <div class="guide-step">
         <div class="num">1</div>
         <div class="body">
-          設定画面を開き、左メニューの <strong>「エージェント」</strong> を選ぶ。ここで<strong>どのモデルを使うか</strong>を指定する。
+          設定画面を開き、使うモデルを決める項目(版によって「一般」または「エージェント」)を選ぶ。ここで<strong>どのモデルを使うか</strong>を指定する。
         </div>
       </div>
       <div class="guide-step">
@@ -6026,8 +6079,8 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
             <tr><td>動作が極端に遅い・落ちる</td><td>VRAM不足の可能性。画像生成ツールなど他のAIツールを終了する。それでも厳しければ<strong>より軽いモデル</strong>や量子化の強い版に替える</td></tr>
             <tr><td>説明文ばかりでプロンプトが出ない</td><td>指示文で<strong>出力形式を明示</strong>する(「英単語をカンマ区切りで」「説明は不要」)</td></tr>
             <tr><td>日本語の返答が不自然</td><td>軽量モデルは日本語が苦手なことがある。<strong>英語で出力させる</strong>か、日本語が得意なモデルに替える</td></tr>
-            <tr><td>LM Studioが起動できない</td><td>Bionicと本体は<strong>同時起動できない</strong>。片方を終了する</td></tr>
-            <tr><td>設定画面の項目名が違う</td><td>Bionicは<strong>初期プレビュー版</strong>で更新が速い。近い名前の項目を探すか、公式ドキュメントを確認する</td></tr>
+            <tr><td>LM Studioが起動できない</td><td>古い版どうしだと<strong>同時に起動できない</strong>。Bionic 1.1.8 以降・LM Studio 0.4.26 以降に更新するか、片方を終了する</td></tr>
+            <tr><td>設定画面の項目名が違う</td><td>Bionicは<strong>更新が速い</strong>。近い名前の項目を探すか、公式ドキュメントを確認する</td></tr>
           </table>
         </div>
       </div>
@@ -6050,7 +6103,6 @@ non_diegetic_music: ...(BGM。無ければ N/A)</div>
       </div>
     </section>
     </div>
-  </div>
 
 </template>
   </div>
@@ -9253,6 +9305,9 @@ if (prevTab === 'browse' && name !== 'browse') browseScrollY = window.scrollY;
 document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
 document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
 document.getElementById('tab-' + name).classList.add('active');
+document.getElementById('helpBtn').classList.toggle('on', name === 'usage' || name === 'guide');
+document.querySelectorAll('[data-help-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.helpTab === name); });
+routeOnTab(name);
 deferredTabRefresh.flush(name);
 if (name === 'guide' && window.PrGuideTab) window.PrGuideTab.mount();
 mountLazyTab(name);
@@ -9334,6 +9389,166 @@ document.addEventListener('click', function (e) {
 if (tabsNav.classList.contains('show-more') && !tabsNav.contains(e.target)) closeTabsMoreMenu();
 });
 window.addEventListener('resize', scheduleReflowTabs);
+const helpMenuWrap = document.getElementById('helpMenuWrap');
+const helpBtn = document.getElementById('helpBtn');
+function closeHelpMenu() {
+helpMenuWrap.classList.remove('open');
+helpBtn.setAttribute('aria-expanded', 'false');
+}
+helpBtn.addEventListener('click', function (e) {
+e.stopPropagation();
+const open = helpMenuWrap.classList.toggle('open');
+helpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+document.querySelectorAll('[data-help-tab]').forEach(function (b) {
+b.addEventListener('click', function () {
+closeHelpMenu();
+switchTab(b.dataset.helpTab);
+window.scrollTo(0, 0);
+});
+});
+document.addEventListener('click', function (e) {
+if (helpMenuWrap.classList.contains('open') && !helpMenuWrap.contains(e.target)) closeHelpMenu();
+});
+document.addEventListener('keydown', function (e) {
+if (e.key === 'Escape' && helpMenuWrap.classList.contains('open')) { closeHelpMenu(); helpBtn.focus(); }
+});
+const ROUTE_TAB_SLUGS = {
+browse: 'image', videoBrowse: 'video', novelBrowse: 'novel', promptBrowse: 'prompt', modelBrowse: 'model',
+requestBrowse: 'request', fixBrowse: 'fix', databank: 'databank', board: 'board', links: 'links',
+post: 'post', usage: 'usage', guide: 'guide'
+};
+var routeStarted = false;
+var routeApplying = false;
+var routeOpenCode = null;
+var routeBackPending = false;
+var routeAfterBack = [];
+function routeTabFromSlug(slug) {
+for (const tab in ROUTE_TAB_SLUGS) if (ROUTE_TAB_SLUGS[tab] === slug) return tab;
+return null;
+}
+function routeCodeOf(p) { return String(p.shareId || p.id); }
+function routeActiveTab() {
+const panel = document.querySelector('.tab-panel.active');
+return panel ? panel.id.replace(/^tab-/, '') : 'browse';
+}
+function routeHash(tab, code) {
+return '#' + (ROUTE_TAB_SLUGS[tab] || 'image') + (code ? '/' + encodeURIComponent(code) : '');
+}
+function routeTabForPost(p) {
+return ({ prompt: 'promptBrowse', model: 'modelBrowse', request: 'requestBrowse', fix: 'fixBrowse', video: 'videoBrowse', novel: 'novelBrowse' })[p && p.type] || 'browse';
+}
+function postAddressUrl(p) {
+return location.origin + location.pathname + routeHash(routeTabForPost(p), routeCodeOf(p));
+}
+function parseRoute() {
+const raw = location.hash.replace(/^#/, '');
+if (!raw) return { tab: 'browse', code: '' };
+const parts = raw.split('/');
+const tab = routeTabFromSlug(parts[0]);
+if (!tab) return null;
+let code = '';
+try { code = parts.length > 1 ? decodeURIComponent(parts.slice(1).join('/')) : ''; } catch (e) { console.debug('[Prompt Reel] アドレス.js: 無視したエラー', e); }
+return { tab: tab, code: code };
+}
+function routeTabUsable(tab) {
+if (!tab || !document.getElementById('tab-' + tab)) return false;
+const btn = document.querySelector('.tab-btn[data-tab="' + tab + '"], [data-help-tab="' + tab + '"]');
+return !!btn && window.getComputedStyle(btn).display !== 'none';
+}
+function routeWrite(hash, push, state) {
+if (routeBackPending) { routeAfterBack.push(function () { routeWrite(hash, push, state); }); return; }
+if (location.hash === hash && !state) return;
+history[push ? 'pushState' : 'replaceState'](state || null, '', location.pathname + location.search + hash);
+}
+function routeFlushAfterBack() {
+routeBackPending = false;
+const queued = routeAfterBack;
+routeAfterBack = [];
+queued.forEach(function (fn) { fn(); });
+}
+function routeOnTab(name) {
+if (!routeStarted || routeApplying) return;
+routeWrite(routeHash(name), true);
+}
+function routeOnDetailOpen(p) {
+const wasOpen = modalOverlay.classList.contains('open');
+const code = p ? routeCodeOf(p) : '';
+const prevCode = routeOpenCode;
+routeOpenCode = code;
+if (!routeStarted || routeApplying) return;
+const hash = routeHash(routeActiveTab(), code);
+if (wasOpen && prevCode !== null) routeWrite(hash, false, { prDetail: true });
+else routeWrite(hash, true, { prDetail: true });
+}
+function routeOnDetailClose() {
+const wasOpen = routeOpenCode !== null;
+routeOpenCode = null;
+if (!routeStarted || routeApplying || !wasOpen) return;
+if (history.state && history.state.prDetail && !routeBackPending) {
+routeBackPending = true;
+history.back();
+setTimeout(function () { if (routeBackPending) routeFlushAfterBack(); }, 1000);
+} else {
+routeWrite(routeHash(routeActiveTab()), false);
+}
+}
+async function routeOpenPost(code) {
+const post = await ensurePostLoaded(code);
+if (!post || isHiddenByDislike(post)) return false;
+if (post.type === 'model' && !options.model) return false;
+if (post.type === 'fix' && !options.fixRequest) return false;
+if (post.type === 'prompt') openPromptModal(post);
+else if (post.type === 'model') openModelModal(post);
+else if (post.type === 'request') openRequestModal(post);
+else openModal(post);
+return true;
+}
+window.addEventListener('popstate', async function () {
+if (routeBackPending) { routeFlushAfterBack(); return; }
+if (!routeStarted) return;
+const route = parseRoute();
+if (!route) return;
+routeApplying = true;
+try {
+const tab = routeTabUsable(route.tab) ? route.tab : 'browse';
+const detailOpen = modalOverlay.classList.contains('open');
+if (!route.code && detailOpen) {
+if (fullImageOverlay.classList.contains('open')) closeFullImageModal();
+closeModal();
+}
+if (routeActiveTab() !== tab) switchTab(tab);
+if (route.code && route.code !== routeOpenCode) {
+if (!(await routeOpenPost(route.code)) && detailOpen) closeModal();
+}
+} finally {
+routeApplying = false;
+}
+});
+async function startRoute() {
+const params = new URLSearchParams(location.search);
+const legacyCode = params.get('p');
+let route = parseRoute() || { tab: 'browse', code: '' };
+if (legacyCode) {
+params.delete('p');
+const q = params.toString();
+history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+route = { tab: null, code: legacyCode };
+}
+let post = null;
+routeApplying = true;
+try {
+if (route.code) post = await ensurePostLoaded(route.code);
+let tab = route.tab || (post ? routeTabForPost(post) : 'browse');
+if (!routeTabUsable(tab)) tab = 'browse';
+if (routeActiveTab() !== tab) switchTab(tab);
+history.replaceState(null, '', location.pathname + location.search + routeHash(tab));
+} finally {
+routeApplying = false;
+routeStarted = true;
+}
+if (post) await routeOpenPost(route.code);
+}
 const settingsGrid = document.getElementById('settingsGrid');
 let dynamicSettingKeys = [];
 let currentImageService = 'stable';
@@ -13778,6 +13993,7 @@ const fixAnswerWorks = document.getElementById('fixAnswerWorks');
 if (fixAnswerWorks) wireImageRows(fixAnswerWorks, { detailOnly: true });
 const relatedWorks = document.getElementById('relatedWorks');
 if (relatedWorks) wireImageRows(relatedWorks, { detailOnly: true });
+routeOnDetailOpen(p);
 openOverlay(modalOverlay);
 updateModalNav(p);
 if (pendingListScrollId !== null && String(pendingListScrollId) === String(p.id)) {
@@ -13786,6 +14002,7 @@ scrollListToPost(p);
 }
 }
 function closeModal() {
+routeOnDetailClose();
 stopDetailAudio();
 openDetailPostId = null;
 detailOpenSeq++;
@@ -15876,34 +16093,13 @@ if (document.getElementById('tab-fixBrowse') && document.getElementById('tab-fix
 if (document.getElementById('tab-links') && document.getElementById('tab-links').classList.contains('active')) renderLinksList();
 }
 function sharePost(p, btn) {
-const code = p.shareId || p.id;
-const url = location.origin + location.pathname + '?p=' + encodeURIComponent(code);
+const url = postAddressUrl(p);
 navigator.clipboard.writeText(url).then(function () {
 btn.textContent = 'URLをコピーしました';
 setTimeout(function () { btn.textContent = '共有'; }, 1800);
 }, function () {
 AppDialog.prompt('この共有URLをコピーしてください', url);
 });
-}
-async function openSharedFromUrl() {
-const params = new URLSearchParams(location.search);
-const code = params.get('p');
-if (!code) return;
-const post = await ensurePostLoaded(code);
-if (post) {
-if (isHiddenByDislike(post)) return;
-if (post.type === 'prompt') { switchTab('promptBrowse'); openPromptModal(post); }
-else if (post.type === 'model') {
-if (!options.model) return;
-switchTab('modelBrowse'); openModelModal(post);
-}
-else if (post.type === 'request') { switchTab('requestBrowse'); openRequestModal(post); }
-else if (post.type === 'fix') {
-if (!options.fixRequest) return;
-switchTab('fixBrowse'); openModal(post);
-}
-else { switchTab('browse'); openModal(post); }
-}
 }
 function downloadBaseName(p) {
 const base = p.title || ((p.type === 'video' ? 'video_' : 'image_') + p.id);
@@ -18439,6 +18635,7 @@ modalBody.querySelectorAll('.ref-open').forEach(function (a) {
 a.addEventListener('click', function (e) { e.preventDefault(); openRefLightbox(a.dataset.refUrl); });
 });
 wireImageRows(document.getElementById('answerWorks'), { detailOnly: true });
+routeOnDetailOpen(p);
 openOverlay(modalOverlay);
 }
 const refLightboxOverlay = document.getElementById('refLightboxOverlay');
@@ -19432,6 +19629,7 @@ wireAdminActionButtons(p);
 document.getElementById('promptShareBtn').addEventListener('click', function () { sharePost(p, this); });
 document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
 wireImageRows(document.getElementById('linkedWorks'), { detailOnly: true });
+routeOnDetailOpen(p);
 openOverlay(modalOverlay);
 }
 const MODEL_KINDS = ['LoRA', 'Checkpoint', 'GGUF', 'VAE', 'Embedding', 'その他'];
@@ -20029,6 +20227,7 @@ document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
 document.getElementById('civitaiBody').dataset.entryId = e.id;
 wireModalLikeButton();
 wireImageRows(document.getElementById('dlModelWorksList'), { detailOnly: true });
+routeOnDetailOpen(null);
 openOverlay(modalOverlay);
 fillCivitaiBlock(e);
 }
@@ -20280,6 +20479,7 @@ wireAdminActionButtons(p);
 document.getElementById('modelShareBtn').addEventListener('click', function () { sharePost(p, this); });
 document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
 wireImageRows(document.getElementById('modelUsedWorks'), { detailOnly: true });
+routeOnDetailOpen(p);
 openOverlay(modalOverlay);
 }
 function renderModelKindToggle() {
@@ -20886,8 +21086,8 @@ const OPTION_DEFS = [
 { key: 'tabNovel', group: 'tabs', label: 'ノベルゲーム機能', desc: 'オフにすると「ノベルゲームを投稿」モードと「ノベルゲーム」タブを非表示にします' },
 { key: 'model', group: 'tabs', label: 'モデル共有機能', desc: 'オフにすると「モデルを投稿」モード・「モデル」タブ・投稿フォームの「使用したモデル」欄を非表示にします' },
 { key: 'tabLink', group: 'tabs', label: 'リンクタブ', desc: 'オフにするとリンクタブを非表示にします' },
-{ key: 'tabUsage', group: 'tabs', label: '本ツールの使い方タブ', desc: 'オフにすると使い方タブを非表示にします' },
-{ key: 'tabGuide', group: 'tabs', label: 'はじめてガイドタブ', desc: 'オフにするとはじめてガイドタブを非表示にします' },
+{ key: 'tabUsage', group: 'tabs', label: 'ヘルプの「使い方」', desc: 'オフにすると右上「ヘルプ」から「使い方」を外します' },
+{ key: 'tabGuide', group: 'tabs', label: 'ヘルプの「環境構築」', desc: 'オフにすると右上「ヘルプ」から「環境構築」を外します' },
 { key: 'like', group: 'reaction', label: 'グッドボタン', desc: 'オフにすると全画面からグッドボタンが消えます' },
 { key: 'likeCount', group: 'reaction', label: 'グッド数の表示', desc: 'オフにするとグッド数を表示しません' },
 { key: 'dislike', group: 'reaction', label: 'バッドボタン', desc: 'オフにするとバッドボタンを非表示にします。オンのとき、しきい値に達した投稿は利用者から自動で非表示になります' },
@@ -21958,7 +22158,7 @@ return jsonpRequest(GAS_URL + (GAS_URL.indexOf('?') === -1 ? '?' : '&') + 'stage
 function proceedToApp() {
 showLoading('読み込み中...');
 document.getElementById('loginGate').classList.add('hidden');
-loadPosts().then(function () { openSharedFromUrl(); tryAutoAdminLogin(); importFromStillmotion(); });
+loadPosts().then(async function () { await startRoute(); tryAutoAdminLogin(); importFromStillmotion(); });
 }
 async function startApp() {
 PrLocal.ready();
@@ -23224,7 +23424,7 @@ template.remove();
 init();
 }
 };
-if (document.querySelector('.tab-btn.active[data-tab="guide"]')) window.PrGuideTab.mount();
+if (document.querySelector('#tab-guide.active')) window.PrGuideTab.mount();
 })();
 </script>
     
